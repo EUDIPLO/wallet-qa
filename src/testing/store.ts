@@ -26,6 +26,24 @@ export interface RunStore {
 }
 export class MissingRun extends Error {}
 
+// Lock files this process holds. In a container Wallet QA runs as PID 1 after every
+// restart, so a lock left by a killed container names the new process's own PID; it
+// is stale unless this process took it.
+const heldLocks = new Set<string>();
+
+// Whether the process named in a lock file is another live holder.
+function lockHolderAlive(pid: number, lockPath: string) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return heldLocks.has(lockPath);
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
 // A single-process store: runs live in memory and are committed to one JSON file
 // by atomic rename. A PID lock keeps a second Wallet QA process off the same file.
 export class FileRunStore implements RunStore {
@@ -39,13 +57,10 @@ export class FileRunStore implements RunStore {
     this.lockPath = `${this.file}.lock`;
     try {
       const pid = Number(await readFile(this.lockPath, 'utf8'));
-      try {
-        process.kill(pid, 0);
+      if (lockHolderAlive(pid, this.lockPath)) {
         throw new Error(
           'Local run store is already in use. Stop the other Wallet QA process first.',
         );
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
       }
       await unlink(this.lockPath);
     } catch (error) {
@@ -54,6 +69,7 @@ export class FileRunStore implements RunStore {
     const lock = await open(this.lockPath, 'wx', 0o600);
     await lock.writeFile(String(process.pid));
     await lock.close();
+    heldLocks.add(this.lockPath);
     try {
       const data: Run[] = JSON.parse(await readFile(this.file, 'utf8'));
       this.runs = new Map(data.map((run) => [run.id, run]));
@@ -114,6 +130,7 @@ export class FileRunStore implements RunStore {
     await this.queue;
     if (this.lockPath) {
       await unlink(this.lockPath);
+      heldLocks.delete(this.lockPath);
       this.lockPath = undefined;
     }
   }
