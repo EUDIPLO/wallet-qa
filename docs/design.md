@@ -48,7 +48,7 @@ response endpoint; the verdict comes from the EUDIPLO session as for every other
 | I-WIA (wallet attestation required) | Needs a tenant that trusts the wallet provider's attestation keys. |
 | I-DEFERRED (deferred issuance) | Needs an issuance webhook in Wallet QA, which it does not provide yet. |
 | R-ACCESS-EXPIRED, R-ACCESS-REVOKED | EUDIPLO validates its own access certificate before signing and refuses expired or revoked ones. |
-| R-REG-INVALID, R-REG-REVOKED, R-REG-OVERASK | Need registration certificate fixtures; EUDIPLO also sends registration certificates only when the tenant has a registrar account. |
+| R-REG-INVALID, R-REG-REVOKED, R-REG-OVERASK | Need registration certificate fixtures. EUDIPLO checks a certificate before it sends it and refuses an over-asking one unless `SKIP_OVERASKING_CHECK` is set. |
 
 ### Ideas for later
 
@@ -79,8 +79,10 @@ Findings from the EUDIPLO configuration that shape the fixtures:
   tenant holds the valid access certificate and the deliberately broken one. Every
   presentation names its chain; with more than one access chain, EUDIPLO would otherwise pick
   any of them.
-- `registration_cert.jwt` takes a pre-built registration certificate, so invalid, revoked and
-  over-asking registration certificates can be fixtures rather than code.
+- `registration_cert.jwt` takes a pre-built registration certificate, so invalid and revoked
+  registration certificates can be fixtures rather than code. EUDIPLO checks validity period,
+  access certificate and over-asking itself (not the signature), so an over-asking fixture
+  needs `SKIP_OVERASKING_CHECK`.
 - `POST /api/session/revoke` sets the status of the credentials issued in a session (valid,
   revoked, suspended); the tests offer it as a button during the run.
 
@@ -159,5 +161,4 @@ for UI automation*), so UI automation can drive the page without changes.
   refuse, warn or mark. The checklist needs it.
 - Whether wallet dev builds accept the QA PID as a PID; if not, PID presentations rely on a PID
   provider test environment and value checks become presence checks.
-- Registration certificates without a registrar account (needs a change in EUDIPLO).
 - Test plans: saved lists of tests run in order, and an HTML report per workspace.
