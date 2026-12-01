@@ -97,8 +97,8 @@ at the same path in the tenant config from git (`scripts/eudiplo-entrypoint.sh`,
 | --- | --- | --- |
 | Key chains for your hostname | `<tenant>/key-chains/*.json` | Always; the generator writes them. |
 | **Access certificate** the wallet trusts | `base/key-chains/access.json`: keep `spec.id` (`access`) and the key, put the chain your registrar or PKI issued for that key in `spec.crt` (leaf first). Create the CSR from the generated key (below), or replace `keySource` with your own key. | When wallets should trust your registrar instead of the Wallet QA test root. |
-| **Registration certificates** | `base/presentation/<config>.json`: a copy of the presentation config from git with `"registration_cert": { "jwt": "<registration certificate>" }` added. | For every presentation that should carry one. See the limitation below. |
-| Registrar account | `base/registrar.json` (EUDIPLO's `RegistrarConfig`: `registrarUrl`, `oidcUrl`, `clientId`, `username`, `password`) | Only needed for registration certificates (below). |
+| **Registration certificates** for presentations | `base/presentation/<config>.json`: a copy of the presentation config from git with `"registration_cert": { "jwt": "<registration certificate>" }` added to `spec`. | For every presentation that should carry one. See the checks below. |
+| **Registration certificate** for issuance | `<tenant>/issuance/issuance.json`: a copy of the issuance config from git with `"registrationCertificate": { "enabled": true, "mode": "import", "jwt": "<registration certificate>" }` added to `spec`. Keep `"mode": "import"` (see below). | When the issuer metadata should carry one. One per tenant. |
 | Issuer certificates | `<tenant>/key-chains/attestation.json`, `status-list.json`, `trust-list.json` | When wallets should trust the issuer through your own PKI instead of the test root. |
 
 A CSR for the generated access key, to send to your registrar:
@@ -114,12 +114,26 @@ must stay chained to the untrusted root, or R-ACCESS-UNTRUSTED passes for the wr
 A copied presentation config replaces the one from git completely, so compare it after a
 `git pull` that changed the original.
 
-**Limitation in EUDIPLO:** a presentation request only carries its `registration_cert`,
-even a pre-issued `jwt`, when the tenant has a registrar configuration, and importing
-`registrar.json` checks the account against the registrar. Without a reachable registrar
-account, registration certificates are silently left out. The pre-issued JWT itself is used
-as given. Lifting that check in EUDIPLO would make registration certificates work without
-any registrar API.
+**Registration certificates** are JWTs your registrar issued; EUDIPLO (v10 and later) uses
+them as given and neither creates nor renews them. No registrar account is needed, and a
+`registrar.json` in the overlay is no longer a config EUDIPLO knows.
+
+- A presentation request carries its config's `registration_cert.jwt` as `verifier_info`.
+  EUDIPLO checks the certificate when it imports the config and again for every request, and
+  refuses it when it is expired or not yet valid, when it does not belong to the access
+  certificate the config signs with (`accessKeyChainId`), or when its `credentials` do not
+  cover every credential query of the config's `dcql_query` (over-asking). So each distinct
+  query needs its own certificate, and `qa-reject-access-untrusted`, which signs with another
+  key chain, cannot use one issued for `access`. `SKIP_OVERASKING_CHECK=true` on EUDIPLO
+  turns the over-asking check off.
+- The issuer metadata carries `registrationCertificate.jwt` as `issuer_info` while the
+  certificate is valid. An expired one is left out with a warning in the EUDIPLO log.
+  The issuance configs in git still declare an old `$schema` (v2), so EUDIPLO migrates them
+  on import, and its IssuanceConfig v6 → v7 step drops `jwt` unless `mode` is `"import"`
+  (the old default, `generate`, never served `jwt`). Without `"mode": "import"` the import
+  stores only `enabled: true`, logs `registrationCertificate is enabled but no jwt is
+  configured` when the metadata is built, and reports the file as unchanged on every later
+  start. The migration removes `mode` again.
 
 After a restart, **This instance** on the start page shows who issued each tenant's access
 certificate (`/v1/environment`, `tenants`), so you and the testers can see whether the
@@ -292,7 +306,7 @@ volumes created by these images already belong to it. Two cases need a hand:
 | --- | --- |
 | Caddy has no certificate | DNS points at the server, ports 80/443 are open, `docker compose -p wallet-qa logs caddy`. |
 | Wallets reject presentation requests | **This instance** on the start page: is the access certificate issued by what the wallet trusts? Check `overlay/base/key-chains/access.json` and the `[config-overlay]` lines in `docker compose -p wallet-qa logs eudiplo`. |
-| Requests carry no registration certificate | EUDIPLO needs the tenant's `registrar.json` for that (see *What a deployment changes*). |
+| Requests carry no registration certificate | The presentation config in the overlay needs `spec.registration_cert.jwt`; check the `[config-overlay]` lines and import errors (`REGISTRATION_CERTIFICATE_REFUSED`) in `docker compose -p wallet-qa logs eudiplo`. For issuance, `spec.registrationCertificate` needs `enabled: true`, `mode: "import"` and a certificate that has not expired. |
 | The browser keeps asking for the login | Wrong user or hash; the hash must be in single quotes in `.env.hosted`. |
 | `Certificate validation failed` in EUDIPLO logs | An access certificate expired: generated ones last 365 days (regenerate), your own as long as your registrar issued them. |
 | EUDIPLO does not start after a config change | `docker compose -p wallet-qa logs eudiplo`; the import aborts on unknown variables or invalid files. |

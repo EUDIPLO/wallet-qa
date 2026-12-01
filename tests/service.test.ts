@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
@@ -154,6 +154,20 @@ test('local persistence survives restart and blocks a second writer', async () =
     const { engine } = await setup(store); const { run } = await engine.create(input());
     await assert.rejects(new FileRunStore(file).init(), /already in use/); await store.close();
     const reopened = await new FileRunStore(file).init(); assert.equal((await reopened.get(run.id))!.scenario.id, run.scenario.id); await reopened.close();
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+test('a lock left by a killed container is taken over, even when it names our own PID', async () => {
+  // In a container Wallet QA is PID 1 after every restart, so the stale lock names this process.
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'wallet-qa-store-'));
+  const file = path.join(directory, 'runs.json');
+  try {
+    for (const stale of [String(process.pid), '', 'not-a-pid']) {
+      await writeFile(`${file}.lock`, stale);
+      const store = await new FileRunStore(file).init();
+      assert.equal(await readFile(`${file}.lock`, 'utf8'), String(process.pid));
+      await assert.rejects(new FileRunStore(file).init(), /already in use/);
+      await store.close();
+    }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 test('normalization rejects unknown status and removes private backend fields', () => {

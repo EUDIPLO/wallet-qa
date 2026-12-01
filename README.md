@@ -258,9 +258,9 @@ pnpm smoke                        # creates and deletes one EUDIPLO session per 
 
 - Hosting: a [single-instance setup](docs/hosting.md) with basic auth exists; missing is a
   PostgreSQL store for more than one instance.
-- Registration certificates: a deployment can add them to presentation configs
-  ([hosting](docs/hosting.md#what-a-deployment-changes)), but EUDIPLO sends them only when the
-  tenant has a registrar account. The `R-REG-*` fault tests still need fixtures.
+- Registration certificates: a deployment adds them to the presentation and issuance configs
+  ([hosting](docs/hosting.md#what-a-deployment-changes)); the repository itself holds none.
+  The `R-REG-*` fault tests still need fixtures.
 - Expired and revoked access certificates (`R-ACCESS-EXPIRED`, `R-ACCESS-REVOKED`): EUDIPLO
   validates its own access certificate before signing and refuses both, so these need a
   switch in EUDIPLO or a request signed by Wallet QA itself.
@@ -283,4 +283,5 @@ pnpm smoke                        # creates and deletes one EUDIPLO session per 
   judge disclosure, not revocation.
 - After the wallet enabled relying-party registration certificate (WRPRC) validation, the local
   verifier (no registrar) is only accepted when the app runs with `UI_TEST_SKIP_WRPRC=1` in
-  UI-testing mode. Configuring a registrar for the EUDIPLO tenant is the follow-up that removes it.
+  UI-testing mode. Registration certificates in the presentation configs are the follow-up
+  that removes it.
