@@ -7,7 +7,7 @@
 #
 # Differences from the local stack:
 #   - Wallet QA and EUDIPLO run the published images (ghcr.io/eudiplo/wallet-qa and
-#     wallet-qa-eudiplo, tag WALLET_QA_TAG) instead of images built from the checkout.
+#     wallet-qa-eudiplo, tag WALLET_QA_TAG and EUDIPLO_VERSION) instead of images built from the checkout.
 #   - Caddy serves two public hostnames with Let's Encrypt certificates (deploy/Caddyfile.hosted),
 #     puts the Wallet QA page and API behind basic auth, and blocks EUDIPLO's management API
 #     from outside.
@@ -36,9 +36,9 @@ services:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/']
 
   eudiplo:
-    # The published image (.github/workflows/publish.yml). `pull` fetches it; `up --build`
-    # builds it from this checkout instead.
-    image: ghcr.io/eudiplo/wallet-qa-eudiplo:${WALLET_QA_TAG:-main}
+    # The published image (.github/workflows/publish.yml), built on EUDIPLO `main` or `latest`
+    # (EUDIPLO_VERSION). `pull` fetches it; `up --build` builds it from this checkout instead.
+    image: ghcr.io/eudiplo/wallet-qa-eudiplo:${WALLET_QA_TAG:-main}-eudiplo-${EUDIPLO_VERSION:-main}
     environment:
       PUBLIC_URL: https://${EUDIPLO_HOST}
       LOG_LEVEL: info
@@ -51,7 +51,8 @@ services:
       - ${QA_FIXTURES_DIR:?Set QA_FIXTURES_DIR}/overlay:/app/config-overlay:ro
 
   app:
-    image: ghcr.io/eudiplo/wallet-qa:${WALLET_QA_TAG:-main}
+    # Built with the EUDIPLO SDK of the same EUDIPLO_VERSION as the eudiplo service.
+    image: ghcr.io/eudiplo/wallet-qa:${WALLET_QA_TAG:-main}-eudiplo-${EUDIPLO_VERSION:-main}
     environment:
       PUBLIC_ORIGIN: https://${QA_HOST}
       REDIRECT_URI: https://${QA_HOST}/r/{sessionId}

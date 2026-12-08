@@ -1,21 +1,20 @@
 name: Publish Docker images
-# Builds the two images of the stack and pushes them to GitHub's container registry:
+# Builds the two images of the stack and pushes them to GitHub's container registry, each once
+# per EUDIPLO version (`main`: EUDIPLO's main branch, `latest`: its last release):
 #
-#   ghcr.io/eudiplo/wallet-qa          Wallet QA (Dockerfile)
-#   ghcr.io/eudiplo/wallet-qa-eudiplo  EUDIPLO with the tenant config (Dockerfile.eudiplo)
+#   ghcr.io/eudiplo/wallet-qa          Wallet QA (Dockerfile) with that version's EUDIPLO SDK
+#   ghcr.io/eudiplo/wallet-qa-eudiplo  EUDIPLO with the tenant config (Dockerfile.eudiplo) on
+#                                      that version's EUDIPLO image
 #
 # Tags: `main` and `sha-<commit>` for every push to main; `1.2.3`, `1.2` and `latest` for a
-# tag `v1.2.3`. Run it by hand to rebuild on the current EUDIPLO base image, or on another
-# EUDIPLO version.
+# tag `v1.2.3`; each with the EUDIPLO version appended: `main-eudiplo-main`,
+# `main-eudiplo-latest`, `1.2.3-eudiplo-latest`, ... The tags without that suffix stay the
+# build for EUDIPLO `main`. Run it by hand to rebuild on the current EUDIPLO images and SDKs.
 on:
   push:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      eudiplo_version:
-        description: Tag of ghcr.io/eudiplo/eudiplo that wallet-qa-eudiplo is built on
-        default: main
 permissions:
   contents: read
 # A newer push to the same ref replaces a build that is still running.
@@ -31,11 +30,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The tag of ghcr.io/eudiplo/eudiplo and the dist-tag of @eudiplo/sdk-core.
+        eudiplo: [main, latest]
+        image: [wallet-qa, wallet-qa-eudiplo]
         include:
-          - image: ghcr.io/eudiplo/wallet-qa
+          - image: wallet-qa
             dockerfile: Dockerfile
             title: Wallet QA
-          - image: ghcr.io/eudiplo/wallet-qa-eudiplo
+          - image: wallet-qa-eudiplo
             dockerfile: Dockerfile.eudiplo
             title: EUDIPLO with the Wallet QA tenant config
     steps:
@@ -46,29 +48,46 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Every tag with `-eudiplo-<version>` appended.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ matrix.image }}
+          images: ghcr.io/eudiplo/${{ matrix.image }}
+          flavor: |
+            suffix=-eudiplo-${{ matrix.eudiplo }},onlatest=true
           tags: |
             type=ref,event=branch
             type=sha
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
           labels: |
-            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.title=${{ matrix.title }} (EUDIPLO ${{ matrix.eudiplo }})
+      # The build for EUDIPLO `main` also keeps the tags without the suffix.
+      - id: plain
+        if: matrix.eudiplo == 'main'
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/eudiplo/${{ matrix.image }}
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64
-          # Always fetch the base image: ghcr.io/eudiplo/eudiplo:main is a moving tag.
+          # Always fetch the base image: ghcr.io/eudiplo/eudiplo `main` and `latest` move.
           pull: true
           push: true
-          # Only Dockerfile.eudiplo declares this argument; the other build ignores it.
+          # Each Dockerfile declares one of the two arguments and ignores the other.
           build-args: |
-            EUDIPLO_BASE_IMAGE_TAG=${{ inputs.eudiplo_version || 'main' }}
-          tags: ${{ steps.meta.outputs.tags }}
+            EUDIPLO_BASE_IMAGE_TAG=${{ matrix.eudiplo }}
+            EUDIPLO_SDK_VERSION=${{ matrix.eudiplo }}
+          tags: |
+            ${{ steps.meta.outputs.tags }}
+            ${{ steps.plain.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.dockerfile }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.dockerfile }}
+          cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.eudiplo }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.eudiplo }}

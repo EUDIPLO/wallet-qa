@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { SCENARIOS } from './testing/catalog.js';
 import { Engine } from './testing/engine.js';
+import { SDK_VERSION } from './testing/sdk-version.js';
 import {
   createBackendRegistry,
   loadBackendProfiles,
@@ -72,7 +73,7 @@ const engine = new Engine(store, workspaces, backend, {
   pollMs: 1000,
   versions: {
     catalog: '',
-    sdk: '7.6.0',
+    sdk: SDK_VERSION,
     eudiplo: process.env.EUDIPLO_VERSION ?? 'main',
   },
 });

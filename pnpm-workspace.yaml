@@ -2,6 +2,12 @@
 packages:
   - web
 
+# pnpm installs a version only once it has been on npm for a day. EUDIPLO's own SDK is exempt:
+# the images are built with the SDK of an EUDIPLO version (Dockerfile, EUDIPLO_SDK_VERSION),
+# and for EUDIPLO `main` that is usually a build of the same day.
+minimumReleaseAgeExclude:
+  - '@eudiplo/sdk-core'
+
 # Pre-approve build scripts for the packages C3 itself installs that need
 # them: `workerd` downloads the platform binary, `esbuild` and `sharp`
 # (via miniflare) download/build native bindings. Without these, pnpm 11+

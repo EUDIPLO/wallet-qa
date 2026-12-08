@@ -77,6 +77,9 @@ services:
     image: wallet-qa:local
     build:
       context: .
+      args:
+        # The SDK that belongs to the EUDIPLO image above.
+        EUDIPLO_SDK_VERSION: ${EUDIPLO_VERSION:-main}
     restart: unless-stopped
     environment:
       HOST: 0.0.0.0

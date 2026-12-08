@@ -7,6 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import QRCode from 'qrcode';
 import { CATALOG_VERSION } from './testing/catalog.js';
+import { SDK_VERSION } from './testing/sdk-version.js';
 import { Engine, ApiError, equalSecret, liveRun } from './testing/engine.js';
 import {
   feed,
@@ -202,7 +203,7 @@ export function createApp(
     const file = path.join(options.publicDir, 'trust', 'trust.json');
     res.json({
       catalogVersion: CATALOG_VERSION,
-      sdkVersion: '7.6.0',
+      sdkVersion: SDK_VERSION,
       publicOrigin: options.publicOrigin,
       backendProfiles: engine.backendProfiles(),
       // The fixed tenants of this instance and where each one's access certificate comes from.
