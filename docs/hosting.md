@@ -169,8 +169,9 @@ docker compose -p wallet-qa --env-file .env.hosted \
   -f docker-compose.yml -f docker-compose.hosted.yml up -d --wait
 ```
 
-`pull` fetches the published images (tag `WALLET_QA_TAG`, default `main`); see
-[Images](#images) for building them on the server instead.
+`pull` fetches the published images (tag `WALLET_QA_TAG`, default `main`; EUDIPLO base
+`EUDIPLO_VERSION`, default `main`); see [Images](#images) for the tags and for building them
+on the server instead.
 
 Caddy requests the certificates on the first request to each hostname; give it a minute.
 Then:
@@ -241,14 +242,27 @@ Every push to `main` publishes both images (`.github/workflows/publish.yml`) wit
 `WALLET_QA_TAG` picks the tag; pin a `sha-<commit>` or a release to decide yourself when the
 instance changes. Keep the checkout at the same commit as the images.
 
-The published `wallet-qa-eudiplo` image is built on EUDIPLO `main`, at the time of the last
-push to `main` here. Running the workflow by hand rebuilds it on the current EUDIPLO image.
+Both images are published twice per tag, once for each EUDIPLO version, and
+`EUDIPLO_VERSION` picks which pair the instance runs. `wallet-qa-eudiplo` is built on that
+version's EUDIPLO image, `wallet-qa` with that version's `@eudiplo/sdk-core`, so the SDK
+matches the EUDIPLO it talks to:
 
-To build on the server instead (local changes, or another EUDIPLO version through
-`EUDIPLO_VERSION`), leave out `pull` and start with `up --build -d --wait`. The next `pull`
-replaces those builds with the published images again. `pull` only warns when it cannot fetch
-an image that can also be built, and `up` then builds it; check its output if the packages are
-not public. Run `pnpm smoke` after a change of the EUDIPLO version.
+| `EUDIPLO_VERSION` | EUDIPLO image | EUDIPLO SDK | Image tag (with `WALLET_QA_TAG=main`) |
+| --- | --- | --- | --- |
+| `main` (default) | `ghcr.io/eudiplo/eudiplo:main`, EUDIPLO's main branch | npm dist-tag `main` | `main-eudiplo-main`, also plain `main` |
+| `latest` | `ghcr.io/eudiplo/eudiplo:latest`, EUDIPLO's last release | npm dist-tag `latest` | `main-eudiplo-latest` |
+
+All of them are built on the EUDIPLO image and SDK as they were at the last push to `main`
+here; a change in EUDIPLO alone does not publish anything. Running the workflow by hand
+rebuilds them on the current ones. Take both images from the same tag: `wallet-qa` and
+`wallet-qa-eudiplo` of different EUDIPLO versions do not belong together.
+
+To build on the server instead (local changes, or an EUDIPLO version other than `main` and
+`latest` through `EUDIPLO_VERSION`), leave out `pull` and start with `up --build -d --wait`.
+The next `pull` replaces those builds with the published images again, where they exist.
+`pull` only warns when it cannot fetch an image that can also be built, and `up` then builds
+it; check its output if the packages are not public. Run `pnpm smoke` after a change of the
+EUDIPLO version.
 
 Back up the `qa-data` volume if run history matters; everything else can be rebuilt.
 

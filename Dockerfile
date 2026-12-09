@@ -6,12 +6,22 @@ COPY web/package.json web/
 RUN npm install -g pnpm@11.20.0 && pnpm install --frozen-lockfile --ignore-scripts
 
 COPY . .
+# EUDIPLO_SDK_VERSION replaces the @eudiplo/sdk-core of the lockfile with the one that belongs
+# to the EUDIPLO version this image talks to: an npm dist-tag (`main`, `latest`) or a version.
+# Empty keeps the lockfile's. pnpm-workspace.yaml exempts the SDK from pnpm's release-age
+# delay; with the delay, pnpm would pick an older build of the tag.
+ARG EUDIPLO_SDK_VERSION=
+RUN if [ -n "$EUDIPLO_SDK_VERSION" ]; then \
+      sdk="$(npm view "@eudiplo/sdk-core@$EUDIPLO_SDK_VERSION" version)" && test -n "$sdk" \
+      && pnpm add --ignore-scripts "@eudiplo/sdk-core@$sdk"; \
+    fi
 RUN pnpm run build
 
 FROM node:26.13.1-alpine AS runtime
 WORKDIR /app
 # web/ has only build-time dependencies (the bundle is in dist/web), so --prod installs nothing for it.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# Manifest and lockfile come from the build stage: they name the SDK version chosen there.
+COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
 COPY web/package.json web/
 RUN npm install -g pnpm@11.20.0 && pnpm install --prod --frozen-lockfile --ignore-scripts
 
