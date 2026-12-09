@@ -20,6 +20,14 @@ refuses to start while it is set. Key chains use `spec.keySource` with `type: "p
 EUDIPLO image is `ghcr.io/eudiplo/eudiplo:main` (`EUDIPLO_VERSION`); the client roles
 (`credentials:status` for the revoke and suspend controls) need the v2 client schema.
 
+Status lists: `issuance/status-lists/list.json` (`status-list-2bit`) is the event access
+attestation's own list, with 2 bits per entry so the suspend control (status 2) works.
+EUDIPLO cannot change the bits of an existing list, and it issues from the oldest list bound
+to a credential, so `list-retired-1bit.json` keeps the earlier 1-bit list `status-list`
+but unbinds it (`credentialConfigurationId: null`, applied by `CONFIG_IMPORT_MODE=upsert`).
+Credentials already issued with it keep working; on a fresh database it is just a spare
+shared list.
+
 EUDIPLO requires `trusted_authorities` on every DCQL credential query. `base/trust-lists/
 qa-issuers.json` is an ETSI trust list of this tenant's own issuer (attestation and status
 list key chains, signed with the trust-list key chain). Its `spec.scheme` holds the scheme

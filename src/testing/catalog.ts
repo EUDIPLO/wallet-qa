@@ -8,7 +8,7 @@ import type {
 // Test catalog. IDs follow docs/design.md section 1. Each entry says
 // what EUDIPLO is asked to do (steps), what the server checks on its own
 // (expected, disclosures), and what the tester confirms (manual).
-export const CATALOG_VERSION = '3.1.0';
+export const CATALOG_VERSION = '3.1.1';
 
 const PID_NS = 'eu.europa.ec.eudi.pid.1';
 const P = (...path: string[]): ClaimPath => path;
@@ -868,7 +868,8 @@ const entries: Entry[] = [
     fallback: 'attest',
     steps: [
       issueLoyalty('issue', 'loyalty-short'),
-      present('qa-loyalty-member', {
+      // Its own config: the request must outlive the 5-minute wait (EUDIPLO's default is 300 s).
+      present('qa-loyalty-expired', {
         expected: 'verifier_rejects',
         instruction:
           'Wait until 5 minutes have passed since issuance, then open the request.',
