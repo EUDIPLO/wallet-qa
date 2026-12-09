@@ -1,0 +1,79 @@
+# d-you Sandbox (org.sprind.wallet.sandbox), read from 0.103.3-Sandbox on Android in German.
+# Accept a credential offer:
+#
+#   offer ──showClaims──► claims sheet ──close──► offer ──add──► (not mapped yet)
+#
+# With the hosted Wallet QA instance (2026-12-01) d-you fails right after "Hinzufügen" with
+# "Something went wrong issuing your document(s)"; its log says
+# "IllegalArgumentException: Missing issuer info" (OpenId4VciManager), before any token
+# request. The screens after a successful issuance (PIN, success) are not mapped yet.
+#
+# d-you ignores Maestro's taps (and `adb shell input`), so every tap in d-you goes through the
+# virtual touchscreen: tap.js and the helper tap-server.mjs, which must be running
+# (maestro/scripts/vtouch). Maestro still reads the screen and taps Android's own dialogs.
+# When d-you rejects the issuer or the issuance ("Oops! Es ist ein Fehler aufgetreten"), the
+# flow answers the checklist with "no" and closes the error.
+appId: ${WALLET_APP_ID}
+---
+- evalScript: "${output.dyou = { issuanceError: false }}"
+- runFlow: open-in-wallet.yaml
+- extendedWaitUntil:
+    visible: '(${output.t.offerTitle}|${output.t.issuanceError})'
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      notVisible: '(${output.t.offerTitle}|${output.t.issuanceError})'
+    commands:
+      - takeScreenshot: d-you-unknown-screen
+      - evalScript: "${(function () { throw new Error('d-you shows no offer screen this adapter knows. Read its texts with `maestro hierarchy` and extend accept-offer.yaml; see d-you-unknown-screen.png') })()}"
+- runFlow:
+    when:
+      visible: ${output.t.offerTitle}
+    commands:
+      - takeScreenshot: d-you-offer
+      # claims-shown: the sheet behind "Daten anzeigen" lists the claims by their display
+      # names (no values), with a "Schließen" button.
+      - runScript:
+          file: ../../scripts/vtouch/tap.js
+          env:
+            TEXT: ${output.t.showClaims}
+      - extendedWaitUntil:
+          visible: ${output.t.claimsSheet}
+          timeout: 10000
+      - takeScreenshot: d-you-claims
+      - evalScript: ${output.qa.answers['claims-shown'] = 'yes'}
+      - runScript:
+          file: ../../scripts/vtouch/tap.js
+          env:
+            TEXT: ${output.t.close}
+      - extendedWaitUntil:
+          notVisible: ${output.t.claimsSheet}
+          timeout: 10000
+      - runScript:
+          file: ../../scripts/vtouch/tap.js
+          env:
+            TEXT: ${output.t.add}
+      - extendedWaitUntil:
+          notVisible: ${output.t.offerTitle}
+          timeout: 30000
+      - waitForAnimationToEnd:
+          timeout: 10000
+- runFlow:
+    when:
+      visible: ${output.t.issuanceError}
+    commands:
+      - takeScreenshot: d-you-issuance-error
+      - evalScript: ${output.dyou.issuanceError = true}
+      - evalScript: ${output.qa.answers['card-shown'] = 'no'}
+      - evalScript: ${output.qa.answers['claims-shown'] = 'no'}
+      - runScript:
+          file: ../../scripts/vtouch/tap.js
+          env:
+            TEXT: ${output.t.close}
+- runFlow:
+    when:
+      true: ${!output.dyou.issuanceError}
+    commands:
+      - takeScreenshot: d-you-after-add
+      - evalScript: "${(function () { throw new Error('d-you shows a screen after Hinzufügen that this adapter has not mapped yet. See d-you-after-add.png') })()}"

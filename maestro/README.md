@@ -22,6 +22,7 @@ simulators and USB-connected Android phones.
 | Path | Purpose |
 | --- | --- |
 | `scripts/wallet-qa.js` | Talks to the Wallet QA API (`runScript`). Shared by every wallet. |
+| `scripts/vtouch/` | Taps by text through a virtual touchscreen, for wallets that ignore Maestro's taps (Android). |
 | `wallets/<wallet>/test.yaml` | The test loop: start, one pass per wallet step, finish. Same for every wallet. |
 | `wallets/<wallet>/accept-offer.yaml` | Accept a credential offer, enter the transaction code and PIN. |
 | `wallets/<wallet>/share.yaml` | Consent to a presentation request. |
@@ -30,6 +31,9 @@ simulators and USB-connected Android phones.
 | `web/live-run.yaml` | Drives the page in the phone's browser instead of the API: start run, open wallet, verdict. |
 
 `wallets/paradym` is the first adapter for a real wallet (see its README for the results).
+`wallets/d-you` covers the d-you Sandbox build up to the errors it reports for the hosted
+instance (see its README). d-you ignores Maestro's taps, so its flows tap through the virtual
+touchscreen in `scripts/vtouch` (`VTOUCH=1`; see its README).
 `wallets/example` has example selectors (`Add`, `Share`, `Send data`, …) and is the template:
 copy it and change the three adapter flows. `test.yaml` stays as it is.
 
@@ -58,6 +62,19 @@ A single test, without `run.sh`:
 maestro test -e WALLET_APP_ID=com.example.wallet -e SCENARIO=I-EAA-NOTX \
   -e QA_URL=http://127.0.0.1:8787 maestro/wallets/example/test.yaml
 ```
+
+### From Maestro Studio
+
+Studio's Run button passes no `-e` variables and does not read `maestro/.env`, so `test.yaml`
+stops with "Set SCENARIO". Run a launcher instead that sets the variables and calls
+`test.yaml`: copy `wallets/<wallet>/studio.example.yaml` (so far only `d-you` has one; for
+another wallet, copy that and change `appId` and the wallet values) to `studio.yaml`, fill in
+the values (git ignores `studio.yaml`, so the login stays local), and open `studio.yaml` in
+Studio. Change `SCENARIO` there to run another test. Each run gets its own workspace unless
+`WORKSPACE` is set.
+
+Studio holds the device while it is open: close it before `maestro test` or `run.sh`, or they
+fail with "Device server died".
 
 Order matters: a test with *Run first* on the page (for example `P-PID-ALL-SDJWT`, which
 needs `I-PID-SDJWT`) uses the credential an earlier test put in the wallet, so `run.sh`

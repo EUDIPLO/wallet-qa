@@ -1,0 +1,18 @@
+# Runs one Wallet QA test from Maestro Studio, which takes no -e flags and does not read
+# maestro/.env. Copy this file to studio.yaml (ignored by git, so the login stays local), fill
+# in the values, and open studio.yaml in Studio instead of test.yaml.
+# Each run creates its own workspace; set WORKSPACE to add runs to an existing one.
+appId: org.sprind.wallet.sandbox
+---
+- runFlow:
+    file: test.yaml
+    env:
+      SCENARIO: I-EAA-NOTX # the test to run
+      WALLET_APP_ID: org.sprind.wallet.sandbox
+      WALLET_LABEL: d-you Sandbox
+      WALLET_NAME: d-you (sandbox)
+      WALLET_VERSION: 0.103.3-Sandbox
+      WALLET_PIN: '000000'
+      QA_URL: https://wallet-qa.eudi-wallet.dev
+      QA_USER: qa
+      QA_PASSWORD: change-me
