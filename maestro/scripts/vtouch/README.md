@@ -25,7 +25,9 @@ touchscreen, which Android treats like the phone's own touchscreen.
   (Ctrl-C stops it and removes the device).
 - `VTOUCH_PORT` (default 8790) and `ANDROID_SERIAL` (when several devices are connected).
 
-Needs Node 20+ and `adb`; no packages, no root. Android only.
+Needs Node 20+ and `adb`; no packages, no root. Android only. The helper runs `adb` by its
+full path: `ADB` if set, else the Android SDK's `platform-tools` (`ANDROID_HOME`), else the
+first `adb` on `PATH`. It prints the one it uses.
 
 ## How it finds the element
 

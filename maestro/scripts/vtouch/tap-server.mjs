@@ -11,15 +11,16 @@
 // HID touchscreen (vtouch.sh over /dev/uhid). Android treats that device like the phone's own
 // touchscreen, so the wallet sees a finger.
 //
-// Environment: VTOUCH_PORT (default 8790), ANDROID_SERIAL (default: the only device).
-// Needs adb on PATH and Node 20+. No packages.
+// Environment: VTOUCH_PORT (default 8790), ANDROID_SERIAL (default: the only device), ADB (path
+// to adb; default: the Android SDK's platform-tools, then the first adb on PATH).
+// Needs adb and Node 20+. No packages.
 
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import http2 from 'node:http2';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -27,13 +28,30 @@ const PORT = Number(process.env.VTOUCH_PORT || 8790);
 const REMOTE = '/data/local/tmp/vtouch';
 const DRIVER_PORT = 7001; // Maestro's driver on the phone (maestro_android.proto)
 
+// adb is run by its full path, found once at start, so that a later change of PATH or of the
+// working directory cannot swap in another program.
+function findAdb() {
+  const exe = process.platform === 'win32' ? 'adb.exe' : 'adb';
+  const sdks = [process.env.ANDROID_HOME, process.env.ANDROID_SDK_ROOT,
+    join(homedir(), 'Library/Android/sdk'), join(homedir(), 'Android/Sdk')].filter(Boolean);
+  const candidates = [
+    process.env.ADB,
+    ...sdks.map((sdk) => join(sdk, 'platform-tools', exe)),
+    ...(process.env.PATH || '').split(delimiter).filter(Boolean).map((dir) => join(dir, exe)),
+  ].filter(Boolean).map((file) => resolve(file));
+  const found = candidates.find((file) => existsSync(file));
+  if (!found) fail('adb not found: set ADB to its path, or ANDROID_HOME to the Android SDK');
+  return found;
+}
+const ADB = findAdb();
+
 const adbArgs = () => (serial ? ['-s', serial] : []);
 const adb = (...args) =>
-  execFileSync('adb', [...adbArgs(), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  execFileSync(ADB, [...adbArgs(), ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 let serial = process.env.ANDROID_SERIAL;
 if (!serial) {
-  const devices = execFileSync('adb', ['devices'], { encoding: 'utf8' })
+  const devices = execFileSync(ADB, ['devices'], { encoding: 'utf8' })
     .split('\n').slice(1).map((l) => l.split('\t')).filter((p) => p[1] === 'device').map((p) => p[0]);
   if (devices.length !== 1)
     fail(`Found ${devices.length} Android devices; set ANDROID_SERIAL to one of: ${devices.join(', ') || '(none)'}`);
@@ -78,7 +96,7 @@ writeFileSync(join(local, 'create.bin'), createEvent());
 adb('shell', 'mkdir', '-p', REMOTE);
 adb('push', join(local, 'create.bin'), join(HERE, 'vtouch.sh'), `${REMOTE}/`);
 
-const touch = spawn('adb', [...adbArgs(), 'shell', 'sh', `${REMOTE}/vtouch.sh`], { stdio: ['pipe', 'pipe', 'inherit'] });
+const touch = spawn(ADB, [...adbArgs(), 'shell', 'sh', `${REMOTE}/vtouch.sh`], { stdio: ['pipe', 'pipe', 'inherit'] });
 let lineWaiters = [];
 let buffered = '';
 touch.stdout.on('data', (chunk) => {
@@ -237,7 +255,7 @@ await nextLine(15000).then((line) => {
   if (!line.startsWith('ready')) fail(`The virtual touchscreen did not start: ${line}`);
 });
 server.listen(PORT, '127.0.0.1', () =>
-  console.log(`Virtual touchscreen on ${serial}; taps by text at http://127.0.0.1:${PORT}/tap (Ctrl-C stops it)`));
+  console.log(`Virtual touchscreen on ${serial} (${ADB}); taps by text at http://127.0.0.1:${PORT}/tap (Ctrl-C stops it)`));
 
 let stopping = false;
 function stop() {
