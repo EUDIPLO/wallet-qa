@@ -1,0 +1,42 @@
+{
+  "$schema": "https://eudiplo.dev/schemas/v2/PresentationConfigFile.schema.json",
+  "metadata": {
+    "generation": 1
+  },
+  "spec": {
+    "id": "qa-loyalty-expired",
+    "description": "Wallet QA: request the member ID of the 5-minute loyalty card after it expired. The request stays open 15 minutes, longer than the wait.",
+    "lifeTime": 900,
+    "dcql_query": {
+      "credentials": [
+        {
+          "id": "card",
+          "format": "dc+sd-jwt",
+          "meta": {
+            "vct_values": [
+              "urn:eudi:eaa:loyalty-card:1"
+            ]
+          },
+          "claims": [
+            {
+              "path": [
+                "member_id"
+              ]
+            }
+          ],
+          "trusted_authorities": [
+            {
+              "type": "etsi_tl",
+              "values": [
+                {
+                  "trustListId": "wallet-qa-issuers"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "accessKeyChainId": "access"
+  }
+}

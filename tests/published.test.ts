@@ -10,7 +10,7 @@ import { Engine } from '../src/testing/engine.js';
 import type { Backend } from '../src/testing/eudiplo.js';
 import { auditReport } from '../src/testing/report.js';
 import { FileRunStore } from '../src/testing/store.js';
-import { SCENARIOS } from '../src/testing/catalog.js';
+import { CATALOG_VERSION, SCENARIOS } from '../src/testing/catalog.js';
 import { FilePublishedStore } from '../src/testing/store.js';
 import {
   feed,
@@ -105,7 +105,7 @@ test('publishing from runs keeps only the published fields and the latest result
   assert.equal(result.tests.length, 1);
   assert.equal(result.tests[0].scenarioId, 'I-EAA-NOTX');
   assert.equal(result.tests[0].testedAt, '2026-03-01T00:00:00.000Z');
-  assert.deepEqual(result.tests[0].versions, { catalog: '3.1.0', eudiplo: '9.2.0' });
+  assert.deepEqual(result.tests[0].versions, { catalog: CATALOG_VERSION, eudiplo: '9.2.0' });
   const serialized = JSON.stringify(result);
   for (const secret of ['Test"', 'Mustermann', latest.id, latest.steps[0].sessionId!])
     assert.ok(!serialized.includes(secret), `published record contains ${secret}`);

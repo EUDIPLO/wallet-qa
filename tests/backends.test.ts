@@ -140,6 +140,34 @@ test('every scenario profile has a matching imported tenant and client', async (
   assert.equal(dpop.spec.dPopRequired, true); assert.equal(dpop.spec.authorizationServers[0].requireDPoP, true);
 });
 
+test('status controls fit the status list of the credential they change', async () => {
+  const profiles = loadBackendProfiles('config/eudiplo-backends.json', {});
+  let checked = 0;
+  for (const scenario of SCENARIOS) for (const control of scenario.controls ?? []) {
+    if (control.action !== 'set_status') continue;
+    const step = scenario.steps.find(s => s.id === control.stepId)!;
+    const tenant = profiles.find(p => p.id === step.backendProfile)!.tenantId;
+    const lists = JSON.parse(await readFile(`eudiplo-config/${tenant}/issuance/status-lists/list.json`, 'utf8'));
+    for (const id of step.credentialConfigurationIds ?? []) {
+      assert.equal(lists.spec.credentialConfigurationId, id, `${scenario.id}: ${id} has no dedicated status list`);
+      // EUDIPLO refuses status 2 (suspended) on a 1-bit list.
+      assert.ok(2 ** lists.spec.bits > control.status, `${scenario.id}/${control.id}: status ${control.status} needs more than ${lists.spec.bits} bit(s)`);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 3);
+});
+
+test('P-EXPIRED keeps its request open past the 5-minute card lifetime', async () => {
+  const scenario = SCENARIOS.find(s => s.id === 'P-EXPIRED')!;
+  const issue = scenario.steps.find(s => s.kind === 'issuance')!;
+  const present = scenario.steps.find(s => s.kind === 'presentation')!;
+  const card = JSON.parse(await readFile(`eudiplo-config/base/issuance/credentials/${issue.credentialConfigurationIds![0]}.json`, 'utf8'));
+  const request = JSON.parse(await readFile(`eudiplo-config/base/presentation/${present.configId}.json`, 'utf8'));
+  // EUDIPLO's default request lifetime is 300 s, as long as the card's; the tester needs headroom.
+  assert.ok(request.spec.lifeTime >= card.spec.lifeTime + 300);
+});
+
 test('real SDK adapters keep concurrent endpoints and bearer tokens isolated and verify tenant credentials', async () => {
   const originalFetch = globalThis.fetch;
   const requests: { origin: string; tenant: string; path: string; method: string }[] = [];
