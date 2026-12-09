@@ -1,11 +1,22 @@
 {
-  "$schema": "https://eudiplo.dev/schemas/v2/TrustListConfigFile.schema.json",
+  "$schema": "https://eudiplo.dev/schemas/v3/TrustListConfigFile.schema.json",
   "metadata": {
     "generation": 1
   },
   "spec": {
     "id": "wallet-qa-issuers",
     "description": "Issuers of this Wallet QA instance (the base tenant), for trusted_authorities in its presentations",
+    "scheme": {
+      "name": "Wallet QA test issuers",
+      "operatorAddress": {
+        "streetAddress": "Not a real address (test instance)",
+        "country": "EU",
+        "contactUri": "info@example.com",
+        "website": "https://github.com/EUDIPLO/wallet-qa"
+      },
+      "informationUri": "https://github.com/EUDIPLO/wallet-qa",
+      "legalNotice": "Test trust list of a Wallet QA instance. It lists test issuers only and confers no trust outside wallet testing."
+    },
     "keyChainId": "570852d7-7e7f-40af-a0e3-a6ebffd75ed0",
     "entities": [
       {
