@@ -13,8 +13,10 @@ Wallet QA links profiles to these tenants in `config/eudiplo-backends.json`.
 
 Files follow EUDIPLO’s `assets/config/demo` reference: each uses the corresponding
 `https://eudiplo.dev/schemas/v2/<Resource>ConfigFile.schema.json` URL (status lists still
-`v1`, EUDIPLO has no v2 for them), `metadata.generation: 1`, and a `spec` containing the
-configuration. Key chains use `spec.keySource` with `type: "private-jwk"`. The default
+`v1`, EUDIPLO has no v2 for them; trust lists `v3`, which EUDIPLO 11 requires),
+`metadata.generation: 1`, and a `spec` containing the configuration. Placeholders such as
+`${VAR}` need a default or a set variable: EUDIPLO 11 dropped `CONFIG_VARIABLE_STRICT` and
+refuses to start while it is set. Key chains use `spec.keySource` with `type: "private-jwk"`. The default
 EUDIPLO image is `ghcr.io/eudiplo/eudiplo:main` (`EUDIPLO_VERSION`); the client roles
 (`credentials:status` for the revoke and suspend controls) need the v2 client schema.
 
@@ -28,7 +30,9 @@ shared list.
 
 EUDIPLO requires `trusted_authorities` on every DCQL credential query. `base/trust-lists/
 qa-issuers.json` is an ETSI trust list of this tenant's own issuer (attestation and status
-list key chains, signed with the trust-list key chain); presentations of credentials Wallet
+list key chains, signed with the trust-list key chain). Its `spec.scheme` holds the scheme
+information ETSI TS 119 602 asks for (name, operator address, information URI, legal notice);
+the values describe a test instance. Presentations of credentials Wallet
 QA issues reference it by `trustListId`. Presentations of PIDs from the PID provider test
 environment reference that provider's trust list, and those that accept any PID list both.
 
