@@ -49,7 +49,7 @@
       "fileMatch": [
         "**/eudiplo-config/*/trust-lists/*.json"
       ],
-      "url": "https://eudiplo.dev/schemas/v1/TrustListConfigFile.schema.json"
+      "url": "https://eudiplo.dev/schemas/v3/TrustListConfigFile.schema.json"
     },
     {
       "fileMatch": [
