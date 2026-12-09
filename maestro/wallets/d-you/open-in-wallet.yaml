@@ -1,0 +1,50 @@
+# Opens the link in d-you. Loads d-you's screen texts (strings.js) for the adapter flows,
+# which run this first.
+#
+# Several wallets on the phone handle openid-credential-offer:// and openid4vp://, d-you's
+# own builds among them ("d-you", "d-you Dev", "d-you Sandbox"). Android's chooser is matched
+# by resource id; the build by its label (WALLET_LABEL, default "d-you Sandbox"). The flow
+# picks it for this link only, never as the default. Android shows the chooser in two forms:
+# with the wallet preselected in the title, or with it in the list below.
+appId: ${WALLET_APP_ID}
+---
+- runScript: strings.js
+- extendedWaitUntil:
+    visible:
+      id: android:id/resolver_list
+    timeout: 5000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: android:id/title
+        text: ${output.chooser.title}
+    commands:
+      - tapOn:
+          id: android:id/button_once
+- runFlow:
+    when:
+      visible:
+        id: android:id/resolver_list
+      notVisible:
+        id: android:id/title
+        text: ${output.chooser.title}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: android:id/text1
+            text: ${output.chooser.label}
+      - tapOn:
+          id: android:id/text1
+          text: ${output.chooser.label}
+      - runFlow:
+          when:
+            visible:
+              id: android:id/button_once
+          commands:
+            - tapOn:
+                id: android:id/button_once
+- extendedWaitUntil:
+    notVisible:
+      id: android:id/resolver_list
+    timeout: 5000

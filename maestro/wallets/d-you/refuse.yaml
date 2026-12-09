@@ -1,0 +1,28 @@
+# d-you Sandbox (org.sprind.wallet.sandbox), read from 0.102.0-Sandbox on Android in German.
+# A request the wallet must refuse (wrong signature, untrusted verifier, nothing to share).
+#
+# d-you refuses with the dialog "Etwas ist schiefgelaufen" over its consent screen. The flow
+# answers refused and no-crash from it, then stops the app to clear the dialog. Not yet run against a refusal test; the dialog was
+# seen on P-EAA-ONE with an empty wallet.
+appId: ${WALLET_APP_ID}
+---
+- runFlow: open-in-wallet.yaml
+- extendedWaitUntil:
+    visible: '(${output.t.presentationError}|${output.t.issuerNotVerified})'
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: '(${output.t.presentationError}|${output.t.issuerNotVerified})'
+    commands:
+      - takeScreenshot: d-you-refused
+      - evalScript: ${output.qa.answers['refused'] = 'yes'}
+      - evalScript: ${output.qa.answers['no-crash'] = 'no'}
+      # Left to a tester: error-shown ("Alles klar" did not close the dialog, so d-you may not
+      # return to a usable state) and no-data (the consent screen with "Weiter" is under it).
+- runFlow:
+    when:
+      notVisible: '(${output.t.presentationError}|${output.t.issuerNotVerified})'
+    commands:
+      - takeScreenshot: d-you-unknown-screen
+- stopApp

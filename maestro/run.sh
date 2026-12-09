@@ -32,6 +32,20 @@ if [ -f "$ROOT/.env" ]; then
   done < "$ROOT/.env"
 fi
 QA_URL="${QA_URL:-http://127.0.0.1:8787}"
+
+# Wallets that ignore Maestro's taps (d-you) tap through the virtual touchscreen helper.
+if [ -n "${VTOUCH:-}" ] && [ "${VTOUCH}" != "0" ]; then
+  VTOUCH_LOG="$ROOT/vtouch.log"
+  node "$ROOT/scripts/vtouch/tap-server.mjs" > "$VTOUCH_LOG" 2>&1 &
+  VTOUCH_PID=$!
+  trap 'kill "$VTOUCH_PID" 2>/dev/null || true' EXIT
+  for _ in $(seq 1 40); do
+    curl -fsS "http://127.0.0.1:${VTOUCH_PORT:-8790}/health" > /dev/null 2>&1 && break
+    kill -0 "$VTOUCH_PID" 2>/dev/null || { cat "$VTOUCH_LOG" >&2; exit 1; }
+    sleep 0.5
+  done
+  echo "Virtual touchscreen helper running (log: $VTOUCH_LOG)"
+fi
 AUTH=()
 [ -n "${QA_USER:-}" ] && AUTH=(-u "$QA_USER:${QA_PASSWORD:-}")
 

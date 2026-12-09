@@ -1,0 +1,27 @@
+# d-you Sandbox (org.sprind.wallet.sandbox), read from 0.103.3-Sandbox on Android in German.
+# Share the requested data (OpenID4VP).
+#
+# Mapped so far: d-you's error dialog. Against the hosted Wallet QA instance d-you opens its
+# consent screen (verifier shown as "Relying Party", "Möchtest du Daten mit dem Dienst
+# teilen?", Ablehnen / Weiter) and at once lays "Etwas ist schiefgelaufen" over it. Its log
+# (2026-12-01) says "Invalid resolution: MissingRequiredRegistrationCertificate": the request
+# has no registration certificate. d-you sends that error to the response URI itself.
+# The share and PIN screens are not mapped yet; the flow fails there with a screenshot.
+# Taps in d-you must go through ../../scripts/vtouch/tap.js (d-you ignores Maestro's taps).
+appId: ${WALLET_APP_ID}
+---
+- runFlow: open-in-wallet.yaml
+- extendedWaitUntil:
+    visible: '(${output.t.presentationError}|${output.t.consentQuestion})'
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: ${output.t.presentationError}
+    commands:
+      - takeScreenshot: d-you-presentation-error
+      # The dialog stays after "Alles klar"; stop the app so the next test starts clean.
+      - stopApp
+      - evalScript: "${(function () { throw new Error('d-you shows \"Etwas ist schiefgelaufen\" on the request. See d-you-presentation-error.png') })()}"
+- takeScreenshot: d-you-unknown-screen
+- evalScript: "${(function () { throw new Error('d-you shows a request screen this adapter has not mapped yet. Read its texts with `maestro hierarchy` and extend share.yaml; see d-you-unknown-screen.png') })()}"
