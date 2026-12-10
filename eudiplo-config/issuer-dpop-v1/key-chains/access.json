@@ -4,7 +4,7 @@
     "generation": 1
   },
   "spec": {
-    "id": "2f71c235-87e2-43c9-b572-739a3164ce95",
+    "id": "access",
     "description": "Wallet QA test access",
     "usageType": "access",
     "kmsProvider": "db",
@@ -17,7 +17,7 @@
         "crv": "P-256",
         "d": "WP0QN_dFzHGoYQJ8c96dExFjfFjRBWQc3aqWIKwx31w",
         "alg": "ES256",
-        "kid": "2f71c235-87e2-43c9-b572-739a3164ce95-active"
+        "kid": "access-active"
       }
     },
     "crt": [
