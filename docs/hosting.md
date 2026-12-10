@@ -100,6 +100,7 @@ at the same path in the tenant config from git (`scripts/eudiplo-entrypoint.sh`,
 | **Registration certificates** for presentations | `base/presentation/<config>.json`: a copy of the presentation config from git with `"registration_cert": { "jwt": "<registration certificate>" }` added to `spec`. | For every presentation that should carry one. See the checks below. |
 | **Registration certificate** for issuance | `<tenant>/issuance/issuance.json`: a copy of the issuance config from git with `"registrationCertificate": { "enabled": true, "mode": "import", "jwt": "<registration certificate>" }` added to `spec`. Keep `"mode": "import"` (see below). | When the issuer metadata should carry one. One per tenant. |
 | Issuer certificates | `<tenant>/key-chains/attestation.json`, `status-list.json`, `trust-list.json` | When wallets should trust the issuer through your own PKI instead of the test root. |
+| **Client secrets** of your own | `<tenant>/clients/test.json`: a copy of the client from git with `"secret": "${EUDIPLO_BASE__CLIENT_SECRET}"` (tenant `base`) or `"secret": "${EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET}"` (tenant `issuer-dpop-v1`), and both variables set for the `eudiplo` and the `app` container. | When the instance should not share its client secrets with the repository, for example before `/api` becomes reachable. See below. |
 
 A CSR for the generated access key, to send to your registrar:
 
@@ -134,6 +135,23 @@ them as given and neither creates nor renews them. No registrar account is neede
   stores only `enabled: true`, logs `registrationCertificate is enabled but no jwt is
   configured` when the metadata is built, and reports the file as unchanged on every later
   start. The migration removes `mode` again.
+
+**Client secrets.** The secrets in `eudiplo-config/*/clients` are test values that everyone
+can read. An instance gets its own by overlaying each tenant's `clients/test.json` (table
+above) and setting `EUDIPLO_BASE__CLIENT_SECRET` and `EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET`
+(`openssl rand -hex 32` each) in its env file; Compose passes them to both containers.
+
+- EUDIPLO reads `${EUDIPLO_<TENANT>__…}` in a client's `secret` as a reference to that
+  variable. A tenant's files may only name variables with its own prefix, and a secret field
+  takes no `${VAR:default}`, which is why the client files in git hold the value itself.
+- Wallet QA reads the same variables through `config/eudiplo-backends.json`
+  (`${EUDIPLO_BASE__CLIENT_SECRET:<test secret>}`), so it falls back to the secrets from git
+  when they are unset.
+- Set both sides together. With the overlay file but without the variable, EUDIPLO refuses
+  the tenant's whole config import (`SECRET_REFERENCE_REFUSED`) and keeps what its database
+  holds; with the variable but without the overlay file, Wallet QA gets `401` from EUDIPLO.
+- On the next start EUDIPLO updates the client in an existing database; the old secret stops
+  working at once.
 
 After a restart, **This instance** on the start page shows who issued each tenant's access
 certificate (`/v1/environment`, `tenants`), so you and the testers can see whether the
@@ -311,7 +329,8 @@ volumes created by these images already belong to it. Two cases need a hand:
   trust the instance.
 - The EUDIPLO client secrets in `eudiplo-config/*/clients` are public. That is safe only
   because `/api` is blocked at the proxy; keep that block if you change the Caddyfile or the
-  Traefik labels. Wallet QA's
+  Traefik labels, or give the instance its own client secrets first
+  ([What a deployment changes](#what-a-deployment-changes)). Wallet QA's
   clients have `presentation:manage` so they can read the key chains for **This instance**.
 
 ## Troubleshooting

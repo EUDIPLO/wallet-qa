@@ -60,6 +60,9 @@ services:
       LOG_SESSION_STORE: off
       LOG_ENABLE_HTTP_LOGGER: 'true'
       LOG_ENABLE_SESSION_LOGGER: 'true'
+      # Own client secrets of a hosted instance (docs/hosting.md); passed on only when set.
+      EUDIPLO_BASE__CLIENT_SECRET:
+      EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET:
     volumes:
       - eudiplo-uploads:/app/uploads
       - ./deploy/tls/root.crt:/etc/wallet-qa-tls/root.crt:ro
@@ -90,6 +93,9 @@ services:
       EUDIPLO_BASE_URL: http://caddy:3000
       EUDIPLO_PUBLIC_URL: ${EUDIPLO_PUBLIC_URL:-https://localhost:3443}
       QA_BACKENDS_FILE: /app/config/eudiplo-backends.json
+      # The same client secrets as the eudiplo service; unset means the ones from git.
+      EUDIPLO_BASE__CLIENT_SECRET:
+      EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET:
       EUDIPLO_VERSION: ${EUDIPLO_VERSION:-main}
       QA_DATA_FILE: /app/data/runs.json
       QA_RETENTION_HOURS: ${QA_RETENTION_HOURS:-168}

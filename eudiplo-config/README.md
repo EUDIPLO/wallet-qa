@@ -37,7 +37,9 @@ QA issues reference it by `trustListId`. Presentations of PIDs from the PID prov
 environment reference that provider's trust list, and those that accept any PID list both.
 
 Test client secrets are included directly in each tenant's `clients/test.json` and
-mirrored in `config/eudiplo-backends.json`. Keep both files aligned when changing a client.
+mirrored in `config/eudiplo-backends.json` as the default of `${EUDIPLO_<TENANT>__CLIENT_SECRET:…}`.
+Keep both files aligned when changing a client. A hosted instance replaces them through its
+overlay and those variables ([docs/hosting.md](../docs/hosting.md#what-a-deployment-changes)).
 
 ## Signing keys and certificates
 

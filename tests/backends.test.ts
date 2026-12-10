@@ -114,6 +114,12 @@ test('backend profile loader resolves environment values without leaking secrets
   const changed = createBackendRegistry(profiles.map(p => ({ ...p, tenantId: 'different' })), options.publicOrigin, options.publicOrigin);
   assert.throws(() => changed.resolve(saved), /no longer available/);
   assert.equal(loadBackendProfiles('config/eudiplo-backends.json', {}).length, 2);
+  // A deployment sets its own client secrets; the names carry the tenant's EUDIPLO variable
+  // prefix, so the client file in its overlay can reference the same variable.
+  const own = loadBackendProfiles('config/eudiplo-backends.json', {
+    EUDIPLO_BASE__CLIENT_SECRET: 'own-base', EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET: 'own-dpop',
+  });
+  assert.deepEqual(own.map(p => [p.tenantId, p.clientSecret]), [['base', 'own-base'], ['issuer-dpop-v1', 'own-dpop']]);
   const dir = await mkdtemp(path.join(tmpdir(), 'wallet-qa-profile-loader-'));
   try {
     const filename = path.join(dir, 'profiles.json');

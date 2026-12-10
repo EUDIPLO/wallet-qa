@@ -9,7 +9,7 @@
     "baseUrl": "${EUDIPLO_BASE_URL:http://localhost:3000}",
     "publicUrl": "${EUDIPLO_PUBLIC_URL:https://localhost:3443}",
     "clientId": "test-client",
-    "clientSecret": "wallet-qa-default-test-secret"
+    "clientSecret": "${EUDIPLO_BASE__CLIENT_SECRET:wallet-qa-default-test-secret}"
   },
   {
     "id": "dpop-v1",
@@ -21,6 +21,6 @@
     "baseUrl": "${EUDIPLO_BASE_URL:http://localhost:3000}",
     "publicUrl": "${EUDIPLO_PUBLIC_URL:https://localhost:3443}",
     "clientId": "wallet-qa-dpop-client",
-    "clientSecret": "wallet-qa-dpop-test-secret"
+    "clientSecret": "${EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET:wallet-qa-dpop-test-secret}"
   }
 ]
