@@ -16,6 +16,14 @@ Traefik, see [docs/hosting.md](docs/hosting.md). An
 instance is one EUDIPLO with a fixed set of tenants for one wallet trust setup; the start page
 shows it under **This instance**.
 
+**Hosting.** Wallet QA is made to be hosted, by anyone: the EUDIPLO maintainers run the
+public instance `conformance.eudiplo.dev`, and a team whose wallet has other trust anchors,
+its own wallet provider or builds it cannot show runs its own from this repository. Trust
+is a decision of whoever hosts an instance, in both directions: what the wallet has to trust
+(the access and issuer certificates) and which wallet providers the issuers trust
+([Wallet providers](#wallet-providers)). Testers cannot change either from the page, because
+every workspace of an instance shares its tenants.
+
 **Test keys in this repository.** `deploy/tls/root.key` and the private keys in
 `eudiplo-config/*/key-chains/` are deliberately public test material: the TLS root only
 signs `localhost` (name constraint), and the credential keys chain to the Wallet QA test
@@ -243,6 +251,48 @@ Wallet dev builds must trust `public/trust/wallet-qa-test-root.der` for presenta
 requests, and `deploy/tls/root.crt` (the TLS root) for HTTPS to
 `localhost`. A hosted instance generates its own fixtures for its hostname and uses a
 publicly trusted TLS certificate; see [docs/hosting.md](docs/hosting.md).
+
+### Wallet providers
+
+A wallet that sends a **key attestation** with its credential request (an `attestation`
+proof, or a `jwt` proof with `key_attestation`) is only accepted when the instance trusts
+the wallet provider that signed it. Otherwise issuance fails with `invalid_proof` and a
+message about wallet provider trust lists. Wallets that send plain `jwt` proofs need nothing
+here.
+
+Which providers an instance trusts is part of its hosting: the wallet-provider trust lists
+in `spec.walletProviderTrustLists` of each tenant's `issuance/issuance.json`. The entries in
+git apply to every instance, the public one included. Currently these are:
+
+| List | Covers |
+| --- | --- |
+| `https://trustedlist.serviceproviders.eudiw.dev/LOTE/json/WalletProviders.jwt` | The wallet providers of the EU reference implementation, among them `wallet-provider.eudiw.dev`. |
+| `https://trustlists-sandbox.eudi-wallet.gov.de/wallet-provider.jwt` | The German national wallet providers list of the sandbox (d-you). |
+
+To get your wallet provider accepted on the public instance:
+
+1. **If your provider is on a published wallet-provider list** (an ETSI TS 119 602 list of
+   trusted entities as a signed JWT, `LoTEType` `EUWalletProvidersList`): open a pull request
+   that adds `{ "url": "<list>", "verifierX509Der": "<certificate that signs the list, Base64 DER>" }`
+   to `walletProviderTrustLists` in `eudiplo-config/base/issuance/issuance.json` and
+   `eudiplo-config/issuer-dpop-v1/issuance/issuance.json` (the same entry in both;
+   `pnpm test` checks it). Say in the pull request where the publisher documents the signing
+   certificate. The list must be reachable over HTTPS without a login, have a `NextUpdate`
+   in the future, and name the certificate your attestations are signed under as a
+   `WalletSolution/Issuance` service; if your attestations carry a status, also the one
+   that signs the status list, as `WalletSolution/Revocation`.
+2. **If there is no such list**: open an issue with the certificate your attestations are
+   signed under (the CA or the signing certificate, PEM), the one that signs their status
+   lists if they have a status, and the provider's name, website, contact e-mail and wallet
+   solution name. The maintainers add it to a list this instance manages.
+3. Only **test** providers and certificates: this instance and everything it trusts is test
+   material. A merged entry is live once the instance has pulled the new image.
+
+A list that EUDIPLO cannot load or verify fails the key attestations of every tester, so
+entries need a list that stays available, and one whose signing certificate changes needs a
+new pull request. If you need a provider that should stay private, or cannot wait, run your
+own instance and add the entries in its overlay
+([docs/hosting.md](docs/hosting.md#what-a-deployment-changes)).
 
 ## Development
 
