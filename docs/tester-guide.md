@@ -195,6 +195,7 @@ as self-reported, because that instance did not see the runs.
 | --- | --- |
 | The wallet says it cannot connect / SSL error | TLS root not installed on the device, or (Android) `adb reverse` not set after reconnecting. |
 | The wallet rejects every presentation request as untrusted | Open **This instance** on the start page: the build must trust what it lists (the registrar or the current Wallet QA test root). A trust-check error there is for whoever runs the instance. |
+| Issuance fails with `invalid_proof` and a message about wallet provider trust lists | The wallet sent a key attestation from a wallet provider the instance does not trust. See [Wallet providers](../README.md#wallet-providers) for how to get your provider added. |
 | Start run fails with an EUDIPLO error | The stack is not up or EUDIPLO is still starting: `docker compose -p wallet-qa ps`, then `pnpm smoke` to check every test can start. |
 | A test says it needs a credential you have | It was issued by a different test or an older stack; run the named issuance test again in this workspace. |
 | The page says the workspace does not exist | Finished runs and idle workspaces are deleted after the retention time (7 days by default). Create a new one. |

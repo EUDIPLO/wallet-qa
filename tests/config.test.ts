@@ -81,3 +81,25 @@ test('mounted tenant configs contain all referenced resources and no unresolved 
     assert.deepEqual(issues, [], `Invalid startup bundle for ${tenant.name}`);
   }
 });
+
+test('every issuer trusts the same wallet providers through pinned wallet-provider trust lists', async () => {
+  const lists = async (tenant: string) =>
+    JSON.parse(await readFile(`eudiplo-config/${tenant}/issuance/issuance.json`, 'utf8')).spec.walletProviderTrustLists;
+  const base = await lists('base');
+  // Without a list EUDIPLO rejects every key attestation proof (issue #18).
+  assert.ok(Array.isArray(base) && base.length > 0);
+  // Every credential accepts attestation proofs, so a wallet that always sends them needs
+  // its provider in every issuer tenant, or I-DPOP fails for a reason that is not DPoP.
+  assert.deepEqual(await lists('issuer-dpop-v1'), base);
+  for (const list of base) {
+    if (list.trustListId) continue; // a managed list; the reference test above checks it exists
+    assert.equal(new URL(list.url).protocol, 'https:');
+    // EUDIPLO cannot load an external list without the certificate or key that signs it,
+    // and one list it cannot load fails every attestation.
+    assert.ok(list.verifierX509Der || list.verifierKey, `${list.url}: no signer pinned`);
+    if (list.verifierX509Der) {
+      const signer = new X509Certificate(Buffer.from(list.verifierX509Der, 'base64'));
+      assert.ok(new Date(signer.validTo) > new Date(), `${list.url}: the pinned signer certificate expired on ${signer.validTo}`);
+    }
+  }
+});

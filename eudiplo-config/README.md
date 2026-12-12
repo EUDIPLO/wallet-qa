@@ -36,6 +36,19 @@ the values describe a test instance. Presentations of credentials Wallet
 QA issues reference it by `trustListId`. Presentations of PIDs from the PID provider test
 environment reference that provider's trust list, and those that accept any PID list both.
 
+Wallet providers: each tenant's `issuance/issuance.json` lists the wallet-provider trust
+lists in `spec.walletProviderTrustLists`, the same entries in every tenant (`pnpm test`
+checks that). EUDIPLO checks key attestations against them and rejects every one while
+there is none; plain `jwt` proofs need no list. Both tenants have the list because every
+credential accepts attestation proofs, so a wallet that always sends them would otherwise
+fail I-DPOP for a reason that is not DPoP. The first entry is the wallet providers list of
+the EU reference implementation (`trustedlist.serviceproviders.eudiw.dev`), which covers
+`wallet-provider.eudiw.dev`; `verifierX509Der` pins the certificate that signs that list
+(valid until May 2028). More trusted providers change no verdict, but one list EUDIPLO
+cannot load or verify fails every key attestation of the tenant, so only lists that stay
+available belong here. How a provider gets added is in the top-level
+[README](../README.md#wallet-providers).
+
 Test client secrets are included directly in each tenant's `clients/test.json` and
 mirrored in `config/eudiplo-backends.json` as the default of `${EUDIPLO_<TENANT>__CLIENT_SECRET:…}`.
 Keep both files aligned when changing a client. A hosted instance replaces them through its
