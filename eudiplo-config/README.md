@@ -41,10 +41,11 @@ lists in `spec.walletProviderTrustLists`, the same entries in every tenant (`pnp
 checks that). EUDIPLO checks key attestations against them and rejects every one while
 there is none; plain `jwt` proofs need no list. Both tenants have the list because every
 credential accepts attestation proofs, so a wallet that always sends them would otherwise
-fail I-DPOP for a reason that is not DPoP. The first entry is the wallet providers list of
+fail I-DPOP for a reason that is not DPoP. The entries are the wallet providers list of
 the EU reference implementation (`trustedlist.serviceproviders.eudiw.dev`), which covers
-`wallet-provider.eudiw.dev`; `verifierX509Der` pins the certificate that signs that list
-(valid until May 2028). More trusted providers change no verdict, but one list EUDIPLO
+`wallet-provider.eudiw.dev`, and the German national wallet providers list of the sandbox
+(`trustlists-sandbox.eudi-wallet.gov.de`). `verifierX509Der` pins the certificate that
+signs each list (valid until May 2028 and September 2031). More trusted providers change no verdict, but one list EUDIPLO
 cannot load or verify fails every key attestation of the tenant, so only lists that stay
 available belong here. How a provider gets added is in the top-level
 [README](../README.md#wallet-providers).

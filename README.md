@@ -262,8 +262,12 @@ here.
 
 Which providers an instance trusts is part of its hosting: the wallet-provider trust lists
 in `spec.walletProviderTrustLists` of each tenant's `issuance/issuance.json`. The entries in
-git apply to every instance, the public one included. Currently that is the wallet providers
-list of the EU reference implementation, which covers `wallet-provider.eudiw.dev`.
+git apply to every instance, the public one included. Currently these are:
+
+| List | Covers |
+| --- | --- |
+| `https://trustedlist.serviceproviders.eudiw.dev/LOTE/json/WalletProviders.jwt` | The wallet providers of the EU reference implementation, among them `wallet-provider.eudiw.dev`. |
+| `https://trustlists-sandbox.eudi-wallet.gov.de/wallet-provider.jwt` | The German national wallet providers list of the sandbox (d-you). |
 
 To get your wallet provider accepted on the public instance:
 
