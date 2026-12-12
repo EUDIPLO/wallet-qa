@@ -1,4 +1,4 @@
-FROM node:26.13.1-alpine AS build
+FROM node:26.14.0-alpine AS build
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -17,7 +17,7 @@ RUN if [ -n "$EUDIPLO_SDK_VERSION" ]; then \
     fi
 RUN pnpm run build
 
-FROM node:26.13.1-alpine AS runtime
+FROM node:26.14.0-alpine AS runtime
 WORKDIR /app
 # web/ has only build-time dependencies (the bundle is in dist/web), so --prod installs nothing for it.
 # Manifest and lockfile come from the build stage: they name the SDK version chosen there.
