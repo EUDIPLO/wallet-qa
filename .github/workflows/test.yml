@@ -52,7 +52,8 @@ jobs:
         with:
           node-version: '26'
       - run: npm install -g pnpm@11.20.0
-      - run: pnpm install --frozen-lockfile
+      # Only tsx is needed here, for scripts/smoke-api.ts; no package's install script is.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Start the stack
         run: docker compose -p wallet-qa up --build -d --wait --wait-timeout 300
       - name: Start every ready test through the Wallet QA API
