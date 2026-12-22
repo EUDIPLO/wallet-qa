@@ -137,8 +137,10 @@ Wallet QA uses **workspaces** instead:
 - For automation, a per-workspace token is the natural extension.
 
 Data protection: a tester who presents a real PID discloses real personal data into EUDIPLO
-sessions and reports. The PID tests default to the QA PID issued by Wallet QA itself, and
-retention is short.
+sessions. The PID tests default to the QA PID issued by Wallet QA itself. Wallet QA keeps
+disclosed values only while a step is being evaluated; a decided step holds their hash, and
+reports never carried more. Runs and their EUDIPLO sessions are deleted after the retention
+period.
 
 ## 5. Page for testers
 

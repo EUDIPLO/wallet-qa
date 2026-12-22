@@ -1,4 +1,7 @@
-FROM node:26.15.0-alpine AS build
+# The build stage runs on the builder's own platform: its output (JavaScript, the page bundle and
+# pure-JavaScript dependencies) is the same for every target, so a multi-platform build emulates
+# nothing but the small runtime stage.
+FROM --platform=$BUILDPLATFORM node:26.15.0-alpine AS build
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -16,15 +19,18 @@ RUN if [ -n "$EUDIPLO_SDK_VERSION" ]; then \
       && pnpm add --ignore-scripts "@eudiplo/sdk-core@$sdk"; \
     fi
 RUN pnpm run build
+# Leave only what the server needs at run time (express, qrcode, dotenv, the SDK). web/ has
+# only build-time dependencies; its bundle is in dist/web. The lockfile names the SDK chosen above.
+# A fresh install, because pnpm keeps unused packages in node_modules/.pnpm when it only prunes.
+RUN rm -rf node_modules web/node_modules \
+    && CI=true pnpm install --prod --frozen-lockfile --ignore-scripts --prefer-offline
 
 FROM node:26.15.0-alpine AS runtime
 WORKDIR /app
-# web/ has only build-time dependencies (the bundle is in dist/web), so --prod installs nothing for it.
-# Manifest and lockfile come from the build stage: they name the SDK version chosen there.
-COPY --from=build /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
-COPY web/package.json web/
-RUN npm install -g pnpm@11.20.0 && pnpm install --prod --frozen-lockfile --ignore-scripts
-
+ENV NODE_ENV=production
+# No package manager in the image: the dependency tree comes ready from the build stage.
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/config ./config
 
@@ -34,4 +40,6 @@ COPY --from=build /app/config ./config
 RUN mkdir -p /app/data && chown node:node /app/data && chmod -R a+rX /app/dist /app/config
 USER node
 EXPOSE 8787
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-8787}/health/live" || exit 1
 CMD ["node", "dist/server/server.js"]

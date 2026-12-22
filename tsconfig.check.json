@@ -1,0 +1,7 @@
+{
+  // Type-checks everything tsx runs without checking: the tests and scripts, with the server
+  // code and the page's model files they import. `pnpm build` emits from tsconfig.json only.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": ".", "outDir": null, "allowImportingTsExtensions": true },
+  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
+}

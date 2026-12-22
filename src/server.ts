@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
 import { SCENARIOS } from './testing/catalog.js';
-import { Engine } from './testing/engine.js';
+import { Engine, redactedDetail } from './testing/engine.js';
 import { SDK_VERSION } from './testing/sdk-version.js';
 import {
   createBackendRegistry,
@@ -13,7 +13,7 @@ import {
 } from './testing/backends.js';
 import {
   FilePublishedStore,
-  FileRunStore,
+  SqliteRunStore,
   FileWorkspaceStore,
 } from './testing/store.js';
 import { TrustMonitor } from './testing/trust.js';
@@ -49,10 +49,18 @@ const backend = createBackendRegistry(
 );
 for (const scenario of SCENARIOS)
   for (const step of scenario.steps) backend.snapshot(step.backendProfile);
-const store = await new FileRunStore(
-  process.env.QA_DATA_FILE ?? path.resolve('data/runs.json'),
+// QA_DATA_FILE names the run database. Older versions kept the runs in a JSON file under
+// that setting (default data/runs.json): such a file is imported once into runs.db next to it.
+const dataFile = process.env.QA_DATA_FILE ?? path.resolve('data/runs.db');
+const legacyRuns = dataFile.endsWith('.json')
+  ? dataFile
+  : path.join(path.dirname(dataFile), 'runs.json');
+const store = await new SqliteRunStore(
+  dataFile.endsWith('.json')
+    ? path.join(path.dirname(dataFile), 'runs.db')
+    : dataFile,
+  legacyRuns,
 ).init();
-const dataFile = process.env.QA_DATA_FILE ?? path.resolve('data/runs.json');
 const workspaces = await new FileWorkspaceStore(
   path.join(path.dirname(dataFile), 'workspaces.json'),
 ).init();
@@ -67,10 +75,25 @@ const published = await new FilePublishedStore(
 const adminToken = process.env.QA_ADMIN_TOKEN || undefined;
 if (adminToken && adminToken.length < 32)
   throw new Error('QA_ADMIN_TOKEN must have at least 32 characters');
+/** A whole number from the environment within bounds, or the default when unset. */
+function setting(name: string, fallback: number, min: number, max: number) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max)
+    throw new Error(`${name} must be a whole number between ${min} and ${max}`);
+  return value;
+}
+// Behind a proxy the client address comes from X-Forwarded-For. Trust it only for as many
+// hops as there are proxies (1 behind the bundled Caddy or one Traefik), or a client could
+// name any address and escape the rate limits.
+const trustProxy = setting('QA_TRUST_PROXY', 0, 0, 10);
 const engine = new Engine(store, workspaces, backend, {
   publicOrigin: origin,
   retentionMs: retentionHours * 3600000,
   pollMs: 1000,
+  maxRunsPerWorkspace: setting('QA_WORKSPACE_MAX_RUNS', 500, 1, 10000),
+  maxRuns: setting('QA_MAX_RUNS', 10000, 1, 1000000),
   versions: {
     catalog: '',
     sdk: SDK_VERSION,
@@ -91,6 +114,13 @@ const app = createApp(engine, {
   published,
   adminToken,
   webDir,
+  trustProxy,
+  // Per client address and hour; 0 switches a limit off.
+  rateLimits: {
+    workspaces: setting('QA_RATE_WORKSPACES', 60, 0, 1000000),
+    runs: setting('QA_RATE_RUNS', 600, 0, 1000000),
+    publish: setting('QA_RATE_PUBLISH', 30, 0, 1000000),
+  },
 });
 // Loopback by default; Docker sets HOST=0.0.0.0 so the proxy container can reach it.
 const server = app.listen(port, process.env.HOST ?? '127.0.0.1', () =>
@@ -102,8 +132,8 @@ const interval = setInterval(async () => {
   sweeping = true;
   try {
     await engine.sweep();
-  } catch {
-    console.error('Run reconciliation unavailable');
+  } catch (error) {
+    console.error(`Run reconciliation unavailable: ${redactedDetail(error)}`);
   } finally {
     sweeping = false;
   }

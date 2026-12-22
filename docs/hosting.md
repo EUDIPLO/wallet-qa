@@ -271,6 +271,12 @@ matches the EUDIPLO it talks to:
 | `main` (default) | `ghcr.io/eudiplo/eudiplo:main`, EUDIPLO's main branch | npm dist-tag `main` | `main-eudiplo-main`, also plain `main` |
 | `latest` | `ghcr.io/eudiplo/eudiplo:latest`, EUDIPLO's last release | npm dist-tag `latest` | `main-eudiplo-latest` |
 
+Images are published only after the tests pass for that commit, including a start of every
+ready test against a real EUDIPLO of both versions (`.github/workflows/test.yml`, job `e2e`):
+an instance that pulls `main` on its own gets nothing that failed them. The same job runs
+every night, so a change in EUDIPLO `main` that no longer fits shows up there. Both images
+are built for `linux/amd64` and `linux/arm64`.
+
 All of them are built on the EUDIPLO image and SDK as they were at the last push to `main`
 here; a change in EUDIPLO alone does not publish anything. Running the workflow by hand
 rebuilds them on the current ones. Take both images from the same tag: `wallet-qa` and
@@ -280,10 +286,15 @@ To build on the server instead (local changes, or an EUDIPLO version other than 
 `latest` through `EUDIPLO_VERSION`), leave out `pull` and start with `up --build -d --wait`.
 The next `pull` replaces those builds with the published images again, where they exist.
 `pull` only warns when it cannot fetch an image that can also be built, and `up` then builds
-it; check its output if the packages are not public. Run `pnpm smoke` after a change of the
-EUDIPLO version.
+it; check its output if the packages are not public. Run `pnpm smoke` (or `pnpm smoke:api`
+against the running Wallet QA) after a change of the EUDIPLO version.
 
-Back up the `qa-data` volume if run history matters; everything else can be rebuilt.
+Back up the `qa-data` volume if run history matters; everything else can be rebuilt. It
+holds the run database (`runs.db` with its `-wal` and `-shm` files; copy them while Wallet QA
+is stopped, or use `sqlite3 runs.db ".backup copy.db"`), `workspaces.json` and
+`published.json`. The first start after an update from a version with `runs.json` imports
+that file into `runs.db` and renames it to `runs.json.imported`; `QA_DATA_FILE` may keep
+naming the old file.
 
 ### Unprivileged containers
 
@@ -321,6 +332,15 @@ volumes created by these images already belong to it. Two cases need a hand:
   `conformance.eudiplo.dev` does), anyone with the address can create workspaces, publish and
   upload; workspace retention and `QA_PUBLISHED_MAX` bound what they can store, and removal
   still needs `QA_ADMIN_TOKEN`.
+- Limits per client address and hour keep one client from using up what all share: new
+  workspaces (`QA_RATE_WORKSPACES`, 60), new runs (`QA_RATE_RUNS`, 600), publishes and uploads
+  (`QA_RATE_PUBLISH`, 30). A workspace holds at most `QA_WORKSPACE_MAX_RUNS` runs (500).
+  Raise them for a team behind one address or a CI that runs the whole catalog often.
+- **Set `QA_TRUST_PROXY`** to the number of proxies between the client and Wallet QA. The
+  Compose stacks set 1 (Caddy or Traefik). A deployment without Compose (Podman Quadlets,
+  Kubernetes) has to set it itself: unset, Wallet QA sees every request coming from the
+  proxy, and the limits above apply to all testers together. With a CDN or a second proxy
+  in front, add one for each.
 - Published results stay until removed. Set `QA_ADMIN_TOKEN` (at least 32 characters,
   `openssl rand -hex 32`) to remove one with
   `curl -u 'qa:<password>' -X DELETE -H "Authorization: Bearer $QA_ADMIN_TOKEN" https://$QA_HOST/v1/published/<id>`.

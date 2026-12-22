@@ -1,20 +1,62 @@
 name: Validate wallet test service
+# Runs for every pull request, before every image publish (publish.yml calls it) and every
+# night. The nightly run is for the `e2e` job: EUDIPLO `main` and its SDK move without a
+# change here, and nothing else would notice when they stop fitting this repository.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported Node (Angular 22 in web/ needs at least 22.22.3) and the
+        # major the image runs (Dockerfile).
+        node: ['22.22.3', '26']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '22.22.3' # Angular 22 (web/) needs at least 22.22.3
+          node-version: ${{ matrix.node }}
       - run: npm install -g pnpm@11.20.0
       - run: pnpm install --frozen-lockfile
+      - run: pnpm run lint
+      - run: pnpm run typecheck
       - run: pnpm run build
       - run: pnpm test
       - run: pnpm fixtures:generate issuer-tests.example.com /tmp/wallet-qa-ci-fixtures
+
+  # Builds both images as publish.yml does and starts every ready test against a real
+  # EUDIPLO, once per EUDIPLO version the images are published for.
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        eudiplo: [main, latest]
+    env:
+      # The tag of ghcr.io/eudiplo/eudiplo and the dist-tag of @eudiplo/sdk-core.
+      EUDIPLO_VERSION: ${{ matrix.eudiplo }}
+      # Throwaway secrets of a stack that lives for this job.
+      EUDIPLO_MASTER_SECRET: ci-only-master-secret-0123456789abcdef
+      EUDIPLO_ADMIN_CLIENT_SECRET: ci-only-admin-secret-0123456789abcdef
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26'
+      - run: npm install -g pnpm@11.20.0
+      - run: pnpm install --frozen-lockfile
+      - name: Start the stack
+        run: docker compose -p wallet-qa up --build -d --wait --wait-timeout 300
+      - name: Start every ready test through the Wallet QA API
+        run: pnpm smoke:api
+      - name: Container logs
+        if: failure()
+        run: docker compose -p wallet-qa logs --no-color --tail 200
