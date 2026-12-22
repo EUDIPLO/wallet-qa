@@ -5,6 +5,9 @@
   },
   "spec": {
     "name": "Test Tenant",
-    "description": "The test tenant for interacting with Wallet QA"
+    "description": "The test tenant for interacting with Wallet QA",
+    "statusListConfig": {
+      "immediateUpdate": true
+    }
   }
 }

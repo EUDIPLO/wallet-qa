@@ -166,7 +166,7 @@ test('a verifier that accepts a revoked credential fails the run', async () => {
 test('disclosure rules check presence, values, absence and extra claims (sd-jwt nested, mdoc flattened)', async () => {
   const { start, session } = await setup();
   const mdocAll = Object.fromEntries([
-    'family_name', 'given_name', 'birth_date', 'age_over_12', 'age_over_14', 'age_over_16', 'age_over_18', 'age_over_21', 'age_over_65',
+    'family_name', 'given_name', 'birth_date', 'age_over_18', 'age_over_21',
     'age_in_years', 'age_birth_year', 'family_name_birth', 'birth_place', 'nationality', 'resident_street', 'resident_postal_code',
     'resident_city', 'resident_country', 'issuing_authority', 'issuing_country',
   ].map((k) => [k, k === 'given_name' ? 'ERIKA' : k === 'age_over_18' ? true : 'x']));

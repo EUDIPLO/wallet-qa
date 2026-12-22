@@ -39,27 +39,6 @@
             {
               "path": [
                 "eu.europa.ec.eudi.pid.1",
-                "age_over_12"
-              ],
-              "intent_to_retain": false
-            },
-            {
-              "path": [
-                "eu.europa.ec.eudi.pid.1",
-                "age_over_14"
-              ],
-              "intent_to_retain": false
-            },
-            {
-              "path": [
-                "eu.europa.ec.eudi.pid.1",
-                "age_over_16"
-              ],
-              "intent_to_retain": false
-            },
-            {
-              "path": [
-                "eu.europa.ec.eudi.pid.1",
                 "age_over_18"
               ],
               "intent_to_retain": false
@@ -68,13 +47,6 @@
               "path": [
                 "eu.europa.ec.eudi.pid.1",
                 "age_over_21"
-              ],
-              "intent_to_retain": false
-            },
-            {
-              "path": [
-                "eu.europa.ec.eudi.pid.1",
-                "age_over_65"
               ],
               "intent_to_retain": false
             },
