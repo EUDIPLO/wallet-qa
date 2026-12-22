@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: ${{ matrix.node }}
-      - run: npm install -g pnpm@11.20.0
+      - run: npm install -g --ignore-scripts pnpm@11.20.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
       - run: pnpm run typecheck
@@ -51,7 +51,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
-      - run: npm install -g pnpm@11.20.0
+      - run: npm install -g --ignore-scripts pnpm@11.20.0
       # Only tsx is needed here, for scripts/smoke-api.ts; no package's install script is.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Start the stack

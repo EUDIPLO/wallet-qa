@@ -42,9 +42,33 @@ function redactedStack(error: unknown) {
     .split('\n')
     .filter((line) => /^\s+at /.test(line))
     .slice(0, 6)
-    .map((line) => line.trim().replace(/\(?(?:file:\/\/)?\/[^\s)]*\/(src|dist|node_modules)\//, '($1/'))
-    .join(' | ');
-  return `${error.name}: ${redactedDetail(error)}${frames ? ` | ${frames}` : ''}`;
+    .map(shortFrame);
+  return [`${error.name}: ${redactedDetail(error)}`, ...frames].join(' | ');
+}
+/** A stack frame with its file named from src/, dist/ or node_modules/ instead of the full path. */
+function shortFrame(line: string) {
+  const frame = line.trim();
+  for (const directory of ['/node_modules/', '/dist/', '/src/']) {
+    const at = frame.indexOf(directory);
+    if (at < 0) continue;
+    return `${frame.slice(0, frame.lastIndexOf(' ', at) + 1)}(${frame.slice(at + 1)}`;
+  }
+  return frame;
+}
+/** The HTTP status and the message a client gets for an error; details stay in the log. */
+function failure(error: unknown): { status: number; message: string } {
+  if (error instanceof PublishError) return { status: 400, message: error.message };
+  if (error instanceof PublishedStoreFull)
+    return {
+      status: 409,
+      message: 'Published results are at their limit; ask the operator to remove old ones',
+    };
+  if (error instanceof ApiError) return { status: error.status, message: error.message };
+  if (error instanceof MissingRun) return { status: 404, message: 'Run not found' };
+  if ((error as { status?: number })?.status === 413)
+    return { status: 413, message: 'Request body too large' };
+  if (error instanceof SyntaxError) return { status: 400, message: 'Invalid JSON body' };
+  return { status: 500, message: 'Internal service error' };
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -102,7 +126,7 @@ export function clientKey(address: string | undefined) {
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const groups = address.includes('::')
-    ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+    ? [...left, ...Array.from({ length: Math.max(0, 8 - left.length - right.length) }, () => '0'), ...right]
     : left;
   return `${groups.slice(0, 4).join(':')}::/64`;
 }
@@ -516,30 +540,8 @@ export function createApp(
   });
   app.use(
     (error: unknown, req: Request, res: Response, _next: NextFunction) => {
-      if (error instanceof PublishError) error = new ApiError(400, error.message);
-      if (error instanceof PublishedStoreFull)
-        error = new ApiError(409, 'Published results are at their limit; ask the operator to remove old ones');
       if (res.headersSent) return;
-      const status =
-        error instanceof ApiError
-          ? error.status
-          : error instanceof MissingRun
-            ? 404
-            : (error as { status?: number })?.status === 413
-              ? 413
-              : error instanceof SyntaxError
-                ? 400
-                : 500;
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : status === 400
-            ? 'Invalid JSON body'
-            : status === 404
-              ? 'Run not found'
-              : status === 413
-                ? 'Request body too large'
-                : 'Internal service error';
+      const { status, message } = failure(error);
       const requestId: string = res.locals.requestId;
       if (status === 500)
         // The route pattern, not the URL: workspace and run IDs are access rights.
