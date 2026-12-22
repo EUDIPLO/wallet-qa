@@ -1,0 +1,31 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": {
+		"includes": ["src/**", "tests/**", "scripts/**", "web/src/**/*.ts"]
+	},
+	"formatter": { "enabled": false },
+	"assist": { "enabled": false },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				// The code asserts what its own data guarantees (catalog entries, started steps).
+				"noNonNullAssertion": "off",
+				"useTemplate": "off",
+				// Angular injects by class: an import that looks type-only may be needed at runtime.
+				"useImportType": "off"
+			},
+			// The page's tsconfig asks for ['key'] on index signatures.
+			"complexity": { "useLiteralKeys": "off" }
+		}
+	},
+	"overrides": [
+		{
+			// Tests read EUDIPLO config files and captured request bodies of no fixed shape.
+			"includes": ["tests/**"],
+			"linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+		}
+	]
+}

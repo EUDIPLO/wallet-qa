@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { FileRunStore, type RunStore } from '../src/testing/store.js';
+import { SqliteRunStore, type RunStore } from '../src/testing/store.js';
 import { Engine, liveRun } from '../src/testing/engine.js';
 import { corruptSignature, normalizeSession, type Backend } from '../src/testing/eudiplo.js';
 import type { SessionEvidence, StepDefinition } from '../src/testing/types.js';
@@ -33,11 +33,10 @@ class FakeBackend implements Backend {
   async health() { if (this.unavailable) throw new Error('Unavailable'); }
   async requestObject() { if (this.requestFails) throw new Error('Unavailable'); return signedRequest(); }
 }
-const wallet = { name: 'Test wallet', version: 'test-build', platform: 'ios' };
 const versions = { catalog: '', sdk: '7.6.0', eudiplo: '7.6.0' };
 const input = (scenarioId = 'issue-loyalty-preauth') => ({ workspaceId: WS, scenarioId });
 async function setup(store?: RunStore) {
-  const actual = store ?? await new FileRunStore().init(); const backend = new FakeBackend();
+  const actual = store ?? await new SqliteRunStore().init(); const backend = new FakeBackend();
   const engine = new Engine(actual, await testWorkspaces(), backend, { publicOrigin: 'https://qa.test', retentionMs: 3600000, pollMs: 0, versions, catalog: legacyCatalog });
   return { store: actual, backend, engine };
 }
@@ -148,24 +147,24 @@ test('expired runs clean only their own backend sessions; cleanup failures are r
 });
 test('local persistence survives restart and blocks a second writer', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'wallet-qa-store-'));
-  const file = path.join(directory, 'runs.json');
-  const store = await new FileRunStore(file).init();
+  const file = path.join(directory, 'runs.db');
+  const store = await new SqliteRunStore(file).init();
   try {
     const { engine } = await setup(store); const { run } = await engine.create(input());
-    await assert.rejects(new FileRunStore(file).init(), /already in use/); await store.close();
-    const reopened = await new FileRunStore(file).init(); assert.equal((await reopened.get(run.id))!.scenario.id, run.scenario.id); await reopened.close();
+    await assert.rejects(new SqliteRunStore(file).init(), /already in use/); await store.close();
+    const reopened = await new SqliteRunStore(file).init(); assert.equal((await reopened.get(run.id))!.scenario.id, run.scenario.id); await reopened.close();
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 test('a lock left by a killed container is taken over, even when it names our own PID', async () => {
   // In a container Wallet QA is PID 1 after every restart, so the stale lock names this process.
   const directory = await mkdtemp(path.join(os.tmpdir(), 'wallet-qa-store-'));
-  const file = path.join(directory, 'runs.json');
+  const file = path.join(directory, 'runs.db');
   try {
     for (const stale of [String(process.pid), '', 'not-a-pid']) {
       await writeFile(`${file}.lock`, stale);
-      const store = await new FileRunStore(file).init();
+      const store = await new SqliteRunStore(file).init();
       assert.equal(await readFile(`${file}.lock`, 'utf8'), String(process.pid));
-      await assert.rejects(new FileRunStore(file).init(), /already in use/);
+      await assert.rejects(new SqliteRunStore(file).init(), /already in use/);
       await store.close();
     }
   } finally { await rm(directory, { recursive: true, force: true }); }

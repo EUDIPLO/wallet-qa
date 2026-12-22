@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import path from 'node:path';
-import { FileRunStore } from '../src/testing/store.js';
+import { SqliteRunStore } from '../src/testing/store.js';
 import { Engine, liveRun } from '../src/testing/engine.js';
 import { SCENARIOS } from '../src/testing/catalog.js';
 import { createApp } from '../src/app.js';
@@ -44,7 +44,7 @@ class FakeBackend implements Backend {
   async requestObject(): Promise<string> { throw new Error('not used'); }
 }
 async function setup() {
-  const store = await new FileRunStore().init();
+  const store = await new SqliteRunStore().init();
   const backend = new FakeBackend();
   // A long poll interval shows that a delivered response is evaluated at once.
   const engine = new Engine(store, await testWorkspaces(), backend, { publicOrigin: 'https://qa.test', retentionMs: 3600000, pollMs: 60000, versions: { catalog: '', sdk: 'test', eudiplo: 'test' } });

@@ -9,7 +9,7 @@ import { createApp } from '../src/app.js';
 import { Engine } from '../src/testing/engine.js';
 import type { Backend } from '../src/testing/eudiplo.js';
 import { auditReport } from '../src/testing/report.js';
-import { FileRunStore } from '../src/testing/store.js';
+import { SqliteRunStore } from '../src/testing/store.js';
 import { CATALOG_VERSION, SCENARIOS } from '../src/testing/catalog.js';
 import { FilePublishedStore } from '../src/testing/store.js';
 import {
@@ -40,7 +40,7 @@ const ORIGIN = 'https://qa.test';
 const ADMIN = 'a'.repeat(40);
 
 async function setup() {
-  const store = await new FileRunStore().init();
+  const store = await new SqliteRunStore().init();
   const workspaces = await testWorkspaces();
   const backend = new FakeBackend();
   const engine = new Engine(store, workspaces, backend, {

@@ -143,6 +143,8 @@ export type Step = {
   /** Set for dc-api steps: what the page passes to navigator.credentials.get. */
   dcApi?: { protocol: string; request: string; responseUri: string };
   session?: SessionEvidence;
+  /** SHA-256 of the verified claims, kept once the step is decided and the claims are dropped. */
+  claimsSha256?: string;
   assertions: Assertion[];
   observations: Observation[];
   fault?: {
