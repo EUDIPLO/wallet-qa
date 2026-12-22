@@ -28,6 +28,11 @@ but unbinds it (`credentialConfigurationId: null`, applied by `CONFIG_IMPORT_MOD
 Credentials already issued with it keep working; on a fresh database it is just a spare
 shared list.
 
+Both tenants set `statusListConfig.immediateUpdate` in `info.json`: EUDIPLO then signs a
+new status list token with every status change. Without it a revocation or suspension is
+published only when the token expires (one hour), and P-REVOKED and P-SUSPENDED would see
+the credential as valid.
+
 EUDIPLO requires `trusted_authorities` on every DCQL credential query. `base/trust-lists/
 qa-issuers.json` is an ETSI trust list of this tenant's own issuer (attestation and status
 list key chains, signed with the trust-list key chain). Its `spec.scheme` holds the scheme
@@ -61,8 +66,11 @@ The key chains in this directory were generated with `pnpm fixtures:generate loc
 every access, attestation, status-list and trust-list key is a fresh P-256 key with a
 leaf certificate for `localhost`, issued by the "Wallet QA Test Root CA" published in
 `public/trust/` (`test-root.pem`, `wallet-qa-test-root.der`, `trust.json`). This is test
-material only. Leaf certificates are valid for one year; regenerate when they expire or
-when the public hostname changes:
+material only. Leaf certificates are valid for one year. EUDIPLO refuses to issue a
+credential that would be valid after its signing certificate expires
+(`credential_request_denied`), so no credential has a `lifeTime` of more than 90 days, and
+issuance of the 90-day credentials stops 90 days before the leaf certificates expire.
+Regenerate before that, or when the public hostname changes:
 
 ```sh
 rm -rf fixtures && pnpm fixtures:generate <host> fixtures eudiplo-config

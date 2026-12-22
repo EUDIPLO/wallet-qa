@@ -28,17 +28,17 @@ const QA_PID_SDJWT_CLAIMS = [
   'issuing_country',
   'source_document_type',
 ];
-/** Every data element of the QA PID (mso_mdoc), see issuance/credentials/pid-mdoc.json. */
+/**
+ * The data elements of the QA PID (mso_mdoc) that P-PID-ALL-MDOC requests: all of
+ * issuance/credentials/pid-mdoc.json except four of its six age_over_NN elements. A reader must
+ * not request more than two of them (ISO/IEC 18013-5 7.2.5), and EUDIPLO fails such a request.
+ */
 const QA_PID_MDOC_ELEMENTS = [
   'family_name',
   'given_name',
   'birth_date',
-  'age_over_12',
-  'age_over_14',
-  'age_over_16',
   'age_over_18',
   'age_over_21',
-  'age_over_65',
   'age_in_years',
   'age_birth_year',
   'family_name_birth',
@@ -503,7 +503,7 @@ const entries: Entry[] = [
     section: 'Presentation',
     label: 'QA PID (mso_mdoc): all attributes',
     description:
-      'Requests every data element of the QA PID mDOC. Passes only if all of them came back, and nothing else.',
+      'Requests every data element of the QA PID mDOC, with two of its age_over_NN elements (18 and 21; ISO/IEC 18013-5 allows a reader no more). Passes only if all of them came back, and nothing else.',
     profile: 'oid4vp-1.0',
     tags: ['pid', 'mso_mdoc', 'positive', 'regression'],
     prerequisites: ['The QA PID (mso_mdoc) is in the wallet.'],

@@ -5,6 +5,9 @@
   },
   "spec": {
     "name": "Wallet QA DPoP issuer",
-    "description": "Version 1 issuer profile requiring DPoP for positive wallet tests"
+    "description": "Version 1 issuer profile requiring DPoP for positive wallet tests",
+    "statusListConfig": {
+      "immediateUpdate": true
+    }
   }
 }
