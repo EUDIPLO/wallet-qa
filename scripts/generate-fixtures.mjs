@@ -1,8 +1,10 @@
 // Generates the test trust material for every tenant under the config root:
-// a fresh root CA, the leaf key chains each tenant uses, and the deliberately
+// a root CA, the leaf key chains each tenant uses, and the deliberately
 // broken access certificate R-ACCESS-UNTRUSTED selects with accessKeyChainId.
 //
 //   pnpm fixtures:generate <eudiplo-host> [output] [config-root]
+//   FIXTURE_CA=<ca directory of an earlier output> signs with its root CAs instead of fresh
+//   ones, so wallets that trust that root need no change (a new hostname, expired leaves).
 //   FIXTURE_COUNTRY=DE (default) sets the country (C) in every certificate subject.
 //
 // Output: config/ (the whole tenant config with the new key chains, to update eudiplo-config/),
@@ -10,7 +12,7 @@
 // public/ (served as /trust) and ca/ (private root keys).
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, X509Certificate } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIP } from 'node:net';
 
@@ -18,6 +20,10 @@ const [host, output = 'fixtures', source = 'eudiplo-config'] = process.argv.slic
 if (!host || !/^[a-zA-Z0-9.-]+$/.test(host))
   throw new Error('Usage: pnpm fixtures:generate <eudiplo-hostname> [new-output-directory] [tenant-config-root]');
 if (existsSync(output)) throw new Error('Output already exists. Use a new directory to avoid replacing trust material.');
+
+const existingCa = process.env.FIXTURE_CA;
+for (const file of ['root.key', 'root.pem', 'untrusted-root.key', 'untrusted-root.pem'])
+  if (existingCa && !existsSync(path.join(existingCa, file))) throw new Error(`FIXTURE_CA has no ${file}: ${existingCa}`);
 
 const root = path.resolve(output);
 const configRoot = path.join(root, 'config');
@@ -40,10 +46,15 @@ const country = process.env.FIXTURE_COUNTRY ?? 'DE';
 if (!/^[A-Z]{2}$/.test(country)) throw new Error('FIXTURE_COUNTRY must be an ISO 3166-1 alpha-2 code, e.g. DE');
 const subject = (commonName) => `/C=${country}/O=Wallet QA/CN=${commonName}`;
 
-function selfSignedRoot(name, commonName) {
-  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+function rootCa(name, commonName) {
   const key = path.join(ca, `${name}.key`);
   const cert = path.join(ca, `${name}.pem`);
+  if (existingCa) {
+    copyFileSync(path.join(existingCa, `${name}.key`), key);
+    copyFileSync(path.join(existingCa, `${name}.pem`), cert);
+    return { key, cert };
+  }
+  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   writeFileSync(key, pair.privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
   openssl('req', '-new', '-x509', '-sha256', '-key', key, '-subj', subject(commonName), '-days', '3650', '-out', cert,
     '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign');
@@ -51,8 +62,8 @@ function selfSignedRoot(name, commonName) {
 }
 
 // The trusted root (published) and an untrusted one (its key stays in fixtures/ca, never published).
-const trusted = selfSignedRoot('root', 'Wallet QA Test Root CA');
-const untrusted = selfSignedRoot('untrusted-root', 'Wallet QA Untrusted Root CA');
+const trusted = rootCa('root', 'Wallet QA Test Root CA');
+const untrusted = rootCa('untrusted-root', 'Wallet QA Untrusted Root CA');
 writeFileSync(path.join(pub, 'test-root.pem'), readFileSync(trusted.cert));
 
 function leaf(dir, name, { issuer }) {
