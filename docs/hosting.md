@@ -81,8 +81,8 @@ This creates:
 | `public/` | root certificate, `trust.json`, leaf certificates | the server, `QA_FIXTURES_DIR/public` |
 | `ca/` | the root CA's private key | offline backup only; not needed to run |
 
-To keep the root certificate that wallets already trust, sign with the `ca/` directory of an
-earlier output: `FIXTURE_CA=../wallet-qa-fixtures/ca pnpm fixtures:generate <host> <new directory>`.
+To issue new certificates but keep the root certificate that wallets already trust and the keys
+of the key chains, name the `ca/` directory of an earlier output: `FIXTURE_CA=../wallet-qa-fixtures/ca pnpm fixtures:generate <host> <new directory>`.
 
 Never commit the output. Regenerating is cheap: run the generator again, replace `public/` and
 the key chains in `overlay/` (keep your own files there) and restart.
@@ -264,8 +264,9 @@ certificates, so a move changes all of them. Keep the root certificate, or every
 install a new one.
 
 1. Point the new DNS names at the server and keep the old ones.
-2. Generate the fixtures for the new `EUDIPLO_HOST` with the existing root (`FIXTURE_CA`,
-   [step 1](#1-generate-the-trust-material)).
+2. Generate the fixtures for the new `EUDIPLO_HOST` with the existing root and keys (`FIXTURE_CA`,
+   [step 1](#1-generate-the-trust-material)). EUDIPLO keeps serving the trust list it signed
+   before the move until it renews it, and rejects that list if the key changed.
 3. Back up `QA_FIXTURES_DIR`. In `overlay/`, replace the `attestation`, `status-list`,
    `trust-list` and `access-untrusted` key chains. Keep your own files, such as `clients/`. An
    access certificate from a registrar stays valid if it does not name the hostname; keep its
@@ -275,6 +276,9 @@ install a new one.
    both in the rule: ``Host(`new.example`) || Host(`old.example`)``. Do not redirect the old
    EUDIPLO hostname: wallets with older credentials ask it for the status list, and not every
    wallet follows a redirect.
+
+EUDIPLO stored the image links in the issuer metadata at its first import, so they keep the old
+hostname. Status lists get the new one when their token expires, within an hour by default.
 
 Testers start again from new offers: wallets see a new issuer, and credentials issued before
 the move name the old one. Workspace links work under both names, but the browser's own list

@@ -3,15 +3,16 @@
 // broken access certificate R-ACCESS-UNTRUSTED selects with accessKeyChainId.
 //
 //   pnpm fixtures:generate <eudiplo-host> [output] [config-root]
-//   FIXTURE_CA=<ca directory of an earlier output> signs with its root CAs instead of fresh
-//   ones, so wallets that trust that root need no change (a new hostname, expired leaves).
+//   FIXTURE_CA=<ca directory of an earlier output> keeps its root CAs and leaf keys and only
+//   issues new leaf certificates, for a new hostname or when they expire. Wallets keep trusting
+//   the root, and lists EUDIPLO signed before stay valid.
 //   FIXTURE_COUNTRY=DE (default) sets the country (C) in every certificate subject.
 //
 // Output: config/ (the whole tenant config with the new key chains, to update eudiplo-config/),
 // overlay/ (only the key chains, the start of a deployment's overlay, see docs/hosting.md),
 // public/ (served as /trust) and ca/ (private root keys).
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync, X509Certificate } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { isIP } from 'node:net';
@@ -67,8 +68,11 @@ const untrusted = rootCa('untrusted-root', 'Wallet QA Untrusted Root CA');
 writeFileSync(path.join(pub, 'test-root.pem'), readFileSync(trusted.cert));
 
 function leaf(dir, name, { issuer }) {
-  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const keyPath = path.join(dir, `${name}.key`);
+  const existingKey = existingCa && path.join(existingCa, path.basename(dir), `${name}.key`);
+  const pair = existingKey && existsSync(existingKey)
+    ? { privateKey: createPrivateKey(readFileSync(existingKey)) }
+    : generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const csrPath = path.join(dir, `${name}.csr`);
   const certPath = path.join(dir, `${name}.pem`);
   const ext = path.join(dir, `${name}.ext`);
