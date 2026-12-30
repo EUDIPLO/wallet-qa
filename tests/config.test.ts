@@ -39,6 +39,31 @@ test('fixture generation preserves all tenant wrappers and DPoP policies with di
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('fixture generation for a new hostname can keep the root CA and the leaf keys', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'wallet-qa-existing-ca-'));
+  const generate = (host: string, name: string, ca?: string) =>
+    execFileSync(process.execPath, ['scripts/generate-fixtures.mjs', host, path.join(directory, name)], {
+      stdio: 'pipe', env: { ...process.env, FIXTURE_CA: ca ?? '' },
+    });
+  const file = (...parts: string[]) => readFile(path.join(directory, ...parts), 'utf8');
+  try {
+    generate('old.test', 'old');
+    generate('new.test', 'new', path.join(directory, 'old/ca'));
+    for (const root of ['public/test-root.pem', 'ca/untrusted-root.pem'])
+      assert.equal(await file('new', root), await file('old', root));
+    const root = new X509Certificate(await file('new/public/test-root.pem'));
+    const leaf = new X509Certificate(await file('new/public/base/attestation.pem'));
+    assert.ok(leaf.verify(root.publicKey));
+    assert.equal(leaf.checkHost('new.test'), 'new.test');
+    assert.equal(leaf.checkHost('old.test'), undefined);
+    const before = new X509Certificate(await file('old/public/base/attestation.pem'));
+    assert.deepEqual(leaf.publicKey.export({ format: 'jwk' }), before.publicKey.export({ format: 'jwk' }));
+    const trust = async (name: string) => JSON.parse(await file(name, 'public/trust.json'));
+    assert.equal((await trust('new')).sha256, (await trust('old')).sha256);
+    assert.throws(() => generate('new.test', 'missing', path.join(directory, 'old/public')), /FIXTURE_CA has no root.key/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('mounted tenant configs contain all referenced resources and no unresolved secret placeholders', async () => {
   const { readdir } = await import('node:fs/promises');
   const references: Record<string, string> = {

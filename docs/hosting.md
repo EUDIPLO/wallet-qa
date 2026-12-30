@@ -1,6 +1,6 @@
 # Hosting Wallet QA
 
-A hosted instance (e.g. `conformance.eudiplo.dev`) is the easy setup for testers: no Docker,
+A hosted instance (e.g. `conformance.eudiplo.com`) is the easy setup for testers: no Docker,
 no TLS root on the phone, no `adb reverse`, physical iPhones work, and the whole team shares
 workspaces and results. The local stack stays for developing Wallet QA itself.
 
@@ -58,8 +58,8 @@ Both behave the same towards testers and wallets:
 
 - A Linux VM with Docker Engine and the Compose plugin (2.24 or later), 2 vCPU and 4 GB RAM
   are plenty.
-- Two DNS names pointing at it, for example `conformance.eudiplo.dev` (Wallet QA) and
-  `issuer.conformance.eudiplo.dev` (EUDIPLO).
+- Two DNS names pointing at it, for example `conformance.eudiplo.com` (Wallet QA) and
+  `issuer.conformance.eudiplo.com` (EUDIPLO).
 - Ports 80 and 443 open to the internet (Let's Encrypt and the wallets), served either by the
   bundled Caddy or by your existing Traefik.
 
@@ -69,7 +69,7 @@ On a trusted machine with Node and OpenSSL, in a checkout of this repository:
 
 ```sh
 pnpm install
-pnpm fixtures:generate issuer.conformance.eudiplo.dev ../wallet-qa-fixtures
+pnpm fixtures:generate issuer.conformance.eudiplo.com ../wallet-qa-fixtures
 ```
 
 This creates:
@@ -80,6 +80,9 @@ This creates:
 | `config/` | the whole tenant config with these key chains | not needed for hosting (it updates `eudiplo-config/` for local use) |
 | `public/` | root certificate, `trust.json`, leaf certificates | the server, `QA_FIXTURES_DIR/public` |
 | `ca/` | the root CA's private key | offline backup only; not needed to run |
+
+To issue new certificates but keep the root certificate that wallets already trust and the keys
+of the key chains, name the `ca/` directory of an earlier output: `FIXTURE_CA=../wallet-qa-fixtures/ca pnpm fixtures:generate <host> <new directory>`.
 
 Never commit the output. Regenerating is cheap: run the generator again, replace `public/` and
 the key chains in `overlay/` (keep your own files there) and restart.
@@ -196,12 +199,12 @@ Caddy requests the certificates on the first request to each hostname; give it a
 Then:
 
 ```sh
-curl -s https://conformance.eudiplo.dev/health/ready
-curl -s -o /dev/null -w '%{http_code}\n' https://conformance.eudiplo.dev/                   # 401
-curl -s -o /dev/null -w '%{http_code}\n' -u 'qa:<password>' https://conformance.eudiplo.dev/ # 200
-curl -s https://conformance.eudiplo.dev/trust/trust.json      # eudiploHost = your EUDIPLO_HOST
-curl -s -o /dev/null -w '%{http_code}\n' https://issuer.conformance.eudiplo.dev/api/version   # 404
-EUDIPLO_BASE_URL=http://localhost:3000 EUDIPLO_PUBLIC_URL=https://issuer.conformance.eudiplo.dev pnpm smoke
+curl -s https://conformance.eudiplo.com/health/ready
+curl -s -o /dev/null -w '%{http_code}\n' https://conformance.eudiplo.com/                   # 401
+curl -s -o /dev/null -w '%{http_code}\n' -u 'qa:<password>' https://conformance.eudiplo.com/ # 200
+curl -s https://conformance.eudiplo.com/trust/trust.json      # eudiploHost = your EUDIPLO_HOST
+curl -s -o /dev/null -w '%{http_code}\n' https://issuer.conformance.eudiplo.com/api/version   # 404
+EUDIPLO_BASE_URL=http://localhost:3000 EUDIPLO_PUBLIC_URL=https://issuer.conformance.eudiplo.com pnpm smoke
 ```
 
 `pnpm smoke` needs `pnpm install` on the server and starts (and deletes) one EUDIPLO session
@@ -253,6 +256,34 @@ docker compose -p wallet-qa --env-file .env.hosted \
 the Compose files and the Caddyfile come from the checkout. Runs, workspaces (`qa-data`),
 EUDIPLO's database (`eudiplo-db`) and, with Caddy, its certificates (`caddy-data`) are volumes
 and survive. EUDIPLO re-imports the tenant config on every start.
+
+### Move an instance to other hostnames
+
+The hostname of EUDIPLO is part of the issuer identifier, the status list URLs and the issuer
+certificates, so a move changes all of them. Keep the root certificate, or every tester has to
+install a new one.
+
+1. Point the new DNS names at the server and keep the old ones.
+2. Generate the fixtures for the new `EUDIPLO_HOST` with the existing root and keys (`FIXTURE_CA`,
+   [step 1](#1-generate-the-trust-material)). EUDIPLO keeps serving the trust list it signed
+   before the move until it renews it, and rejects that list if the key changed.
+3. Back up `QA_FIXTURES_DIR`. In `overlay/`, replace the `attestation`, `status-list`,
+   `trust-list` and `access-untrusted` key chains. Keep your own files, such as `clients/`. An
+   access certificate from a registrar stays valid if it does not name the hostname; keep its
+   key chain and its entries in `public/`, and change only `eudiploHost` in `trust.json`.
+4. Set `QA_HOST` and `EUDIPLO_HOST` to the new names and restart.
+5. Route the old names to the same services for as long as someone uses them. In Traefik, put
+   both in the rule: ``Host(`new.example`) || Host(`old.example`)``. Do not redirect the old
+   EUDIPLO hostname: wallets with older credentials ask it for the status list, and not every
+   wallet follows a redirect.
+
+EUDIPLO stored the image links in the issuer metadata at its first import, so they keep the old
+hostname. Status lists get the new one when their token expires, within an hour by default.
+
+Testers start again from new offers: wallets see a new issuer, and credentials issued before
+the move name the old one. Workspace links work under both names, but the browser's own list
+of workspaces belongs to the old address. Published results stay and keep the address they
+were published on.
 
 ### Images
 
@@ -318,7 +349,7 @@ volumes created by these images already belong to it. Two cases need a hand:
   the same static code for every visitor and holds no data. Publishing, uploads and removal
   stay behind the login.
 - The login is optional. Without it (remove the basic auth middleware from the proxy, as
-  `conformance.eudiplo.dev` does), anyone with the address can create workspaces, publish and
+  `conformance.eudiplo.com` does), anyone with the address can create workspaces, publish and
   upload; workspace retention and `QA_PUBLISHED_MAX` bound what they can store, and removal
   still needs `QA_ADMIN_TOKEN`.
 - Published results stay until removed. Set `QA_ADMIN_TOKEN` (at least 32 characters,
