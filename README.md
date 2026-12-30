@@ -17,7 +17,7 @@ instance is one EUDIPLO with a fixed set of tenants for one wallet trust setup; 
 shows it under **This instance**.
 
 **Hosting.** Wallet QA is made to be hosted, by anyone: the EUDIPLO maintainers run the
-public instance `conformance.eudiplo.dev`, and a team whose wallet has other trust anchors,
+public instance `conformance.eudiplo.com`, and a team whose wallet has other trust anchors,
 its own wallet provider or builds it cannot show runs its own from this repository. Trust
 is a decision of whoever hosts an instance, in both directions: what the wallet has to trust
 (the access and issuer certificates) and which wallet providers the issuers trust
