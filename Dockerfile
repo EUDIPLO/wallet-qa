@@ -1,7 +1,7 @@
 # The build stage runs on the builder's own platform: its output (JavaScript, the page bundle and
 # pure-JavaScript dependencies) is the same for every target, so a multi-platform build emulates
 # nothing but the small runtime stage.
-FROM --platform=$BUILDPLATFORM node:26.15.0-alpine AS build
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine AS build
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -25,7 +25,7 @@ RUN pnpm run build
 RUN rm -rf node_modules web/node_modules \
     && CI=true pnpm install --prod --frozen-lockfile --ignore-scripts --prefer-offline
 
-FROM node:26.15.0-alpine AS runtime
+FROM node:26.15.1-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # No package manager in the image: the dependency tree comes ready from the build stage.
