@@ -128,6 +128,10 @@ Verify EUDIPLO accepts every fixture (creates and deletes one session per step):
 pnpm install && pnpm smoke
 ```
 
+`pnpm smoke:api` does the same through the Wallet QA API of the running stack
+(`QA_URL`, default `http://127.0.0.1:8787`), so it also checks the Wallet QA image itself.
+CI runs it for both published EUDIPLO versions before any image is published.
+
 ## API
 
 All IDs in paths are capabilities: workspace IDs are 128-bit random, run IDs UUID v4.
@@ -159,8 +163,22 @@ runs, answer checklists, assert `completed === true && passed === true`.
 There are no accounts. The workspace link is the access right, and a workspace with all
 its runs expires after `QA_RETENTION_HOURS` without use. When the instance is
 reachable beyond a trusted network, put SSO or an IP allow-list in front of it at the
-proxy. If testers present a production PID, disclosed values end up in EUDIPLO sessions
-and reports; use QA PIDs.
+proxy. If testers present a production PID, disclosed values end up in EUDIPLO sessions;
+use QA PIDs. Wallet QA itself keeps the disclosed values only until a step is decided:
+after that the run holds their SHA-256 (`verifiedClaimsSha256` in the audit report), not
+the values.
+
+Routes that store something are limited per client address and hour: new workspaces
+(`QA_RATE_WORKSPACES`, default 60), new runs (`QA_RATE_RUNS`, default 600), and publishes
+plus uploads (`QA_RATE_PUBLISH`, default 30); 0 switches a limit off. Over the limit the
+API answers 429 with `Retry-After`. A workspace holds at most `QA_WORKSPACE_MAX_RUNS` runs
+(default 500) at a time. Behind a proxy, set `QA_TRUST_PROXY` to the number of proxies in
+front (the Compose stacks set 1), or every client counts as the proxy's address.
+
+Every response carries a `Content-Security-Policy` that allows only the instance's own
+scripts, styles and API, and forbids framing. `X-Request-Id` names the request; a 500
+answer repeats it as `error.requestId`, and the log line of that failure carries the same
+ID with the route and a redacted stack trace.
 
 ### Published results
 
@@ -299,15 +317,22 @@ own instance and add the entries in its overlay
 ```sh
 pnpm install
 pnpm run build && pnpm test       # unit tests use a fake EUDIPLO backend
+pnpm lint && pnpm typecheck       # Biome; tsc over src, tests and scripts
+pnpm check                        # all of the above, as CI runs it
 pnpm dev                          # http://127.0.0.1:8787 (EUDIPLO via Compose)
 pnpm dev:spa                      # rebuilds the page (web/) on change; Node.js 22.22.3+
 pnpm smoke                        # creates and deletes one EUDIPLO session per test step
+pnpm smoke:api                    # starts every ready test through a running Wallet QA
 ```
+
+Runs live in a SQLite database (`QA_DATA_FILE`, default `data/runs.db`), one row per run.
+A `runs.json` of an older version next to it is imported once and renamed to
+`runs.json.imported`. Contributing, the sign-off and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Not done yet
 
-- Hosting: a [single-instance setup](docs/hosting.md) with basic auth exists; missing is a
-  PostgreSQL store for more than one instance.
+- Hosting: a [single-instance setup](docs/hosting.md) with basic auth exists; the SQLite run
+  store serves one Wallet QA process. Missing is a PostgreSQL store for more than one.
 - Registration certificates: a deployment adds them to the presentation and issuance configs
   ([hosting](docs/hosting.md#what-a-deployment-changes)); the repository itself holds none.
   The `R-REG-*` fault tests still need fixtures.

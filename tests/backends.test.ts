@@ -6,7 +6,7 @@ import path from 'node:path';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { BackendRegistry, createBackendRegistry, loadBackendProfiles, type BackendProfile } from '../src/testing/backends.js';
 import { Engine, liveRun } from '../src/testing/engine.js';
-import { FileRunStore } from '../src/testing/store.js';
+import { SqliteRunStore } from '../src/testing/store.js';
 import { legacyCatalog as SCENARIOS, testWorkspaces, WS } from './helpers.js';
 import { auditReport } from '../src/testing/report.js';
 import type { Backend } from '../src/testing/eudiplo.js';
@@ -34,7 +34,7 @@ const workspaces = await testWorkspaces();
 const input = (scenarioId: string) => ({ workspaceId: WS, scenarioId });
 
 test('runs use separate tenant clients even when upstream session IDs collide', async () => {
-  const store = await new FileRunStore().init(); const first = new TenantBackend(); const second = new TenantBackend();
+  const store = await new SqliteRunStore().init(); const first = new TenantBackend(); const second = new TenantBackend();
   const registry = new BackendRegistry([{ binding: binding('default'), backend: first }, { binding: binding('dpop-v1'), backend: second }]);
   const engine = new Engine(store, workspaces, registry, options);
   const [a, b] = await Promise.all([engine.create(input('issue-loyalty-preauth')), engine.create(input('issue-loyalty-dpop'))]);
@@ -54,17 +54,17 @@ test('runs use separate tenant clients even when upstream session IDs collide', 
 
 test('a multi-step run retains its backend assignments after catalog changes and restart', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'wallet-qa-profiles-'));
-  const filename = path.join(directory, 'runs.json');
+  const filename = path.join(directory, 'runs.db');
   const a = new TenantBackend(); const b = new TenantBackend();
   const registry = new BackendRegistry([{ binding: binding('default'), backend: a }, { binding: binding('dpop-v1'), backend: b }]);
   const scenario = structuredClone(SCENARIOS.find(s => s.id === 'loyalty-issue-present-selective')!);
   scenario.id = 'test-multiple-tenants'; scenario.steps[1].backendProfile = 'dpop-v1'; SCENARIOS.push(scenario);
-  let store = await new FileRunStore(filename).init();
+  let store = await new SqliteRunStore(filename).init();
   try {
     let engine = new Engine(store, workspaces, registry, options);
     const { run } = await engine.create(input(scenario.id));
     scenario.steps[1].backendProfile = 'default';
-    await store.close(); store = await new FileRunStore(filename).init(); engine = new Engine(store, workspaces, registry, options);
+    await store.close(); store = await new SqliteRunStore(filename).init(); engine = new Engine(store, workspaces, registry, options);
     a.status = { status: 'completed' };
     await engine.tick(run.id);
     await engine.tick(run.id);
@@ -78,7 +78,7 @@ test('a multi-step run retains its backend assignments after catalog changes and
 });
 
 test('changed or missing backend bindings never fall back for polling or cleanup', async () => {
-  const store = await new FileRunStore().init(); const oldBackend = new TenantBackend(); const replacement = new TenantBackend();
+  const store = await new SqliteRunStore().init(); const oldBackend = new TenantBackend(); const replacement = new TenantBackend();
   const registry = new BackendRegistry([{ binding: binding('default'), backend: oldBackend }]);
   const engine = new Engine(store, workspaces, registry, options); const { run } = await engine.create(input('issue-loyalty-preauth'));
   const changed = new Engine(store, workspaces, new BackendRegistry([{ binding: binding('default', 'new-destination'), backend: replacement }]), options);
@@ -90,7 +90,7 @@ test('changed or missing backend bindings never fall back for polling or cleanup
 });
 
 test('signature fault requests use the selected tenant backend', async () => {
-  const store = await new FileRunStore().init(); const a = new TenantBackend(); const b = new TenantBackend();
+  const store = await new SqliteRunStore().init(); const a = new TenantBackend(); const b = new TenantBackend();
   const scenario = structuredClone(SCENARIOS.find(s => s.id === 'reject-invalid-request-signature')!);
   scenario.id = 'test-second-tenant-fault'; scenario.steps[0].backendProfile = 'dpop-v1'; SCENARIOS.push(scenario);
   try {
@@ -123,6 +123,7 @@ test('backend profile loader resolves environment values without leaking secrets
   const dir = await mkdtemp(path.join(tmpdir(), 'wallet-qa-profile-loader-'));
   try {
     const filename = path.join(dir, 'profiles.json');
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the placeholder syntax of the backends file
     await writeFile(filename, JSON.stringify([{ ...profiles[0], clientSecret: '${CUSTOM_TEST_SECRET}' }]));
     assert.throws(() => loadBackendProfiles(filename, {}), /Missing backend environment/);
     assert.equal(loadBackendProfiles(filename, { CUSTOM_TEST_SECRET: 'custom-secret' })[0].clientSecret, 'custom-secret');

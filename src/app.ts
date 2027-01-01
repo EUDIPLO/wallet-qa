@@ -3,12 +3,20 @@ import express, {
   type Response,
   type NextFunction,
 } from 'express';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import QRCode from 'qrcode';
 import { CATALOG_VERSION } from './testing/catalog.js';
 import { SDK_VERSION } from './testing/sdk-version.js';
-import { Engine, ApiError, equalSecret, liveRun } from './testing/engine.js';
+import {
+  Engine,
+  ApiError,
+  DEFAULT_TIMEOUT_SECONDS,
+  equalSecret,
+  liveRun,
+  redactedDetail,
+} from './testing/engine.js';
 import {
   feed,
   PublishError,
@@ -27,6 +35,41 @@ import {
   type PublishedStore,
 } from './testing/store.js';
 import type { TenantTrust } from './testing/trust.js';
+/** An error's name, message and first stack frames, without URLs or secrets. */
+function redactedStack(error: unknown) {
+  if (!(error instanceof Error)) return 'non-error value thrown';
+  const frames = (error.stack ?? '')
+    .split('\n')
+    .filter((line) => /^\s+at /.test(line))
+    .slice(0, 6)
+    .map(shortFrame);
+  return [`${error.name}: ${redactedDetail(error)}`, ...frames].join(' | ');
+}
+/** A stack frame with its file named from src/, dist/ or node_modules/ instead of the full path. */
+function shortFrame(line: string) {
+  const frame = line.trim();
+  for (const directory of ['/node_modules/', '/dist/', '/src/']) {
+    const at = frame.indexOf(directory);
+    if (at < 0) continue;
+    return `${frame.slice(0, frame.lastIndexOf(' ', at) + 1)}(${frame.slice(at + 1)}`;
+  }
+  return frame;
+}
+/** The HTTP status and the message a client gets for an error; details stay in the log. */
+function failure(error: unknown): { status: number; message: string } {
+  if (error instanceof PublishError) return { status: 400, message: error.message };
+  if (error instanceof PublishedStoreFull)
+    return {
+      status: 409,
+      message: 'Published results are at their limit; ask the operator to remove old ones',
+    };
+  if (error instanceof ApiError) return { status: error.status, message: error.message };
+  if (error instanceof MissingRun) return { status: 404, message: 'Run not found' };
+  if ((error as { status?: number })?.status === 413)
+    return { status: 413, message: 'Request body too large' };
+  if (error instanceof SyntaxError) return { status: 400, message: 'Invalid JSON body' };
+  return { status: 500, message: 'Internal service error' };
+}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -63,6 +106,51 @@ function walletInput(value: unknown): Workspace['wallet'] {
   }
   return wallet;
 }
+/** Requests per client address and hour; 0 or unset switches a limit off. */
+export type RateLimits = {
+  /** POST /v1/workspaces */
+  workspaces?: number;
+  /** POST /v1/workspaces/<id>/runs */
+  runs?: number;
+  /** POST /v1/workspaces/<id>/publish and POST /v1/uploads */
+  publish?: number;
+};
+/** The address a limit counts by: an IPv4 address, or the /64 of an IPv6 address. */
+export function clientKey(address: string | undefined) {
+  if (!address) return 'unknown';
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1];
+  if (mapped) return mapped;
+  if (!address.includes(':')) return address;
+  // A client usually owns a whole /64, so the last 64 bits do not tell clients apart.
+  const [head, tail = ''] = address.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = address.includes('::')
+    ? [...left, ...Array.from({ length: Math.max(0, 8 - left.length - right.length) }, () => '0'), ...right]
+    : left;
+  return `${groups.slice(0, 4).join(':')}::/64`;
+}
+/**
+ * Counts requests per key in fixed windows. Returns 0 when the request is within the limit,
+ * otherwise the seconds until the window ends.
+ */
+export function rateLimiter(max: number, windowMs: number, now = () => Date.now()) {
+  const windows = new Map<string, { count: number; endsAt: number }>();
+  return (key: string) => {
+    const time = now();
+    // Bound the memory: forget ended windows once many keys have been seen.
+    if (windows.size >= 10000)
+      for (const [k, w] of windows) if (w.endsAt <= time) windows.delete(k);
+    let window = windows.get(key);
+    if (!window || window.endsAt <= time) {
+      window = { count: 0, endsAt: time + windowMs };
+      windows.set(key, window);
+    }
+    if (window.count >= max) return Math.max(1, Math.ceil((window.endsAt - time) / 1000));
+    window.count++;
+    return 0;
+  };
+}
 // Access model: the workspace ID (128-bit random) and run IDs (UUID v4) are
 // capabilities. Anyone holding the link can use that workspace. Protect the
 // whole instance at the proxy (SSO or IP allow-list) when it is reachable
@@ -79,6 +167,10 @@ export function createApp(
     adminToken?: string;
     /** The built page (dist/web/browser); without it / and /w/<id> answer 503. */
     webDir?: string;
+    /** Per-client limits on the routes that store something; without it nothing is limited. */
+    rateLimits?: RateLimits;
+    /** Express "trust proxy": how many proxies in front set X-Forwarded-For (see QA_TRUST_PROXY). */
+    trustProxy?: number | string | boolean;
   },
 ) {
   const published = () => {
@@ -90,14 +182,50 @@ export function createApp(
   let feedCache: string | undefined;
   const app = express();
   app.disable('x-powered-by');
+  if (options.trustProxy !== undefined) app.set('trust proxy', options.trustProxy);
+  const origin = new URL(options.publicOrigin);
+  // HSTS covers a hostname with all its ports, so it is left out on localhost, where it
+  // would break other local services served over plain HTTP.
+  const hsts =
+    origin.protocol === 'https:' &&
+    !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) &&
+    !origin.hostname.endsWith('.localhost');
   app.use((_req, res, next) => {
+    res.locals.requestId = randomUUID();
     res.set({
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
+      'X-Request-Id': res.locals.requestId,
+      // The page loads only its own bundle, styles, fonts and QR images, and calls only
+      // this API. Angular adds component styles as <style> elements, hence 'unsafe-inline'
+      // for styles (not for scripts).
+      'Content-Security-Policy':
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; " +
+        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      'X-Frame-Options': 'DENY',
+      ...(hsts ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
     });
     next();
   });
+  const hour = 3600000;
+  const limit = (max: number | undefined) => {
+    const check = max ? rateLimiter(max, hour) : undefined;
+    return (req: Request, res: Response, next: NextFunction) => {
+      const retryAfter = check?.(clientKey(req.ip)) ?? 0;
+      if (retryAfter) {
+        res.set('Retry-After', String(retryAfter));
+        throw new ApiError(429, 'Too many requests from this address; try again later');
+      }
+      next();
+    };
+  };
+  const limits = {
+    workspaces: limit(options.rateLimits?.workspaces),
+    runs: limit(options.rateLimits?.runs),
+    publish: limit(options.rateLimits?.publish),
+  };
   app.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
   app.get('/health/ready', async (_req, res) => {
     try {
@@ -156,6 +284,7 @@ export function createApp(
   // carries the audit events of every run, so it gets a larger body limit.
   app.post(
     '/v1/uploads',
+    limits.publish,
     express.json({ limit: '5mb' }),
     async (req, res) => {
       const store = published();
@@ -223,7 +352,7 @@ export function createApp(
       scenarios: engine.catalog,
     });
   });
-  app.post('/v1/workspaces', async (req, res) => {
+  app.post('/v1/workspaces', limits.workspaces, async (req, res) => {
     if (!object(req.body)) throw new ApiError(400, 'Expected a JSON object');
     const workspace = await engine.createWorkspace({
       tester: optionalText(req.body.tester, 'tester'),
@@ -253,12 +382,12 @@ export function createApp(
       .map(liveRun);
     res.json({ runs });
   });
-  app.post('/v1/workspaces/:ws/runs', async (req, res) => {
+  app.post('/v1/workspaces/:ws/runs', limits.runs, async (req, res) => {
     if (!object(req.body)) throw new ApiError(400, 'Expected scenarioId');
     const { run } = await engine.create({
       workspaceId: String(req.params.ws),
       scenarioId: text(req.body.scenarioId, 'scenarioId'),
-      timeoutSeconds: integer(req.body.timeoutSeconds, 600, 1, 3600),
+      timeoutSeconds: integer(req.body.timeoutSeconds, DEFAULT_TIMEOUT_SECONDS, 1, 3600),
     });
     res.status(201).location(`/v1/runs/${run.id}`).json(liveRun(run));
   });
@@ -276,7 +405,7 @@ export function createApp(
         runs: runs.map(auditReport),
       });
   });
-  app.post('/v1/workspaces/:ws/publish', async (req, res) => {
+  app.post('/v1/workspaces/:ws/publish', limits.publish, async (req, res) => {
     // A JSON content type needs a CORS preflight, so another site cannot make a
     // logged-in tester's browser publish a workspace with a plain form post.
     if (!req.is('application/json'))
@@ -410,37 +539,22 @@ export function createApp(
     throw new ApiError(404, 'Not found');
   });
   app.use(
-    (error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      if (error instanceof PublishError) error = new ApiError(400, error.message);
-      if (error instanceof PublishedStoreFull)
-        error = new ApiError(409, 'Published results are at their limit; ask the operator to remove old ones');
+    (error: unknown, req: Request, res: Response, _next: NextFunction) => {
       if (res.headersSent) return;
-      const status =
-        error instanceof ApiError
-          ? error.status
-          : error instanceof MissingRun
-            ? 404
-            : (error as { status?: number })?.status === 413
-              ? 413
-              : error instanceof SyntaxError
-                ? 400
-                : 500;
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : status === 400
-            ? 'Invalid JSON body'
-            : status === 404
-              ? 'Run not found'
-              : status === 413
-                ? 'Request body too large'
-                : 'Internal service error';
+      const { status, message } = failure(error);
+      const requestId: string = res.locals.requestId;
       if (status === 500)
+        // The route pattern, not the URL: workspace and run IDs are access rights.
         console.error(
-          'Wallet QA operation failed',
-          error instanceof Error ? error.name : 'unknown',
+          `Wallet QA operation failed (request ${requestId}, ${req.method} ${req.route?.path ?? 'unmatched route'}): ${redactedStack(error)}`,
         );
-      res.status(status).json({ error: { code: `HTTP_${status}`, message } });
+      res.status(status).json({
+        error: {
+          code: `HTTP_${status}`,
+          message,
+          ...(status === 500 ? { requestId } : {}),
+        },
+      });
     },
   );
   return app;

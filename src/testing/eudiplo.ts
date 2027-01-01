@@ -7,6 +7,7 @@ import { createClient } from '@eudiplo/sdk-core/api/client/index';
 import {
   createHash,
   createPublicKey,
+  type KeyObject,
   verify,
   X509Certificate,
 } from 'node:crypto';
@@ -385,7 +386,7 @@ export function corruptSignature(jwt: string) {
   const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
   if (header.alg !== 'ES256')
     throw new Error('Signature fixture currently requires ES256');
-  let key;
+  let key: KeyObject;
   if (Array.isArray(header.x5c) && typeof header.x5c[0] === 'string') {
     const cert = new X509Certificate(Buffer.from(header.x5c[0], 'base64'));
     if (

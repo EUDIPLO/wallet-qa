@@ -24,9 +24,11 @@ export function auditReport(run: Run) {
       backendStatus: step.session?.status,
       failureCode: step.session?.failureCode,
       walletErrorCode: step.session?.walletErrorCode,
-      verifiedClaimsSha256: step.session?.credentials
-        ? digest(JSON.stringify(step.session.credentials))
-        : undefined,
+      verifiedClaimsSha256:
+        step.claimsSha256 ??
+        (step.session?.credentials
+          ? digest(JSON.stringify(step.session.credentials))
+          : undefined),
       observations: step.observations,
       fault: step.fault?.deliveredAt
         ? {
@@ -41,6 +43,7 @@ export function auditReport(run: Run) {
 }
 const xml = (value: string) =>
   value
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: XML 1.0 forbids these characters
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
     .replace(
       /[<>&"']/g,

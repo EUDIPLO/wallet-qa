@@ -97,7 +97,13 @@ services:
       EUDIPLO_BASE__CLIENT_SECRET:
       EUDIPLO_ISSUER_DPOP_V1__CLIENT_SECRET:
       EUDIPLO_VERSION: ${EUDIPLO_VERSION:-main}
-      QA_DATA_FILE: /app/data/runs.json
+      QA_DATA_FILE: /app/data/runs.db
+      # One proxy (Caddy, or Traefik in docker-compose.traefik.yml) sets X-Forwarded-For.
+      QA_TRUST_PROXY: ${QA_TRUST_PROXY:-1}
+      QA_RATE_WORKSPACES: ${QA_RATE_WORKSPACES:-60}
+      QA_RATE_RUNS: ${QA_RATE_RUNS:-600}
+      QA_RATE_PUBLISH: ${QA_RATE_PUBLISH:-30}
+      QA_WORKSPACE_MAX_RUNS: ${QA_WORKSPACE_MAX_RUNS:-500}
       QA_RETENTION_HOURS: ${QA_RETENTION_HOURS:-168}
       QA_ADMIN_TOKEN: ${QA_ADMIN_TOKEN:-}
       QA_PUBLISHED_MAX: ${QA_PUBLISHED_MAX:-1000}

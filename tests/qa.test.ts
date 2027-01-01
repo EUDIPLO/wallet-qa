@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import path from 'node:path';
-import { FileRunStore, FileWorkspaceStore } from '../src/testing/store.js';
+import { SqliteRunStore, FileWorkspaceStore } from '../src/testing/store.js';
 import { Engine, liveRun } from '../src/testing/engine.js';
 import { SCENARIOS } from '../src/testing/catalog.js';
 import { createApp } from '../src/app.js';
@@ -27,7 +27,7 @@ class FakeBackend implements Backend {
 }
 const versions = { catalog: '', sdk: 'test', eudiplo: 'test' };
 async function setup() {
-  const store = await new FileRunStore().init();
+  const store = await new SqliteRunStore().init();
   const backend = new FakeBackend();
   const engine = new Engine(store, await testWorkspaces(), backend, { publicOrigin: 'https://qa.test', retentionMs: 3600000, pollMs: 0, versions });
   const start = async (scenarioId: string) => (await engine.create({ workspaceId: WS, scenarioId })).run;
@@ -230,7 +230,7 @@ test('workspaces scope runs, and the same-device redirect leads back to the run'
 });
 
 test('expired workspaces are removed with their runs', async () => {
-  const store = await new FileRunStore().init();
+  const store = await new SqliteRunStore().init();
   const workspaces = await new FileWorkspaceStore().init();
   const engine = new Engine(store, workspaces, new FakeBackend(), { publicOrigin: 'https://qa.test', retentionMs: 1000, pollMs: 0, versions });
   const workspace = await engine.createWorkspace({ wallet: { name: 'W' } });

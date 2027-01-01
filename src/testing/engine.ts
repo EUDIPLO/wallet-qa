@@ -5,6 +5,7 @@ import {
   evaluate,
   initialAssertions,
   manualAssertions,
+  minimizeEvidence,
   noEvidence,
 } from './assertions.js';
 import {
@@ -21,6 +22,8 @@ import {
   type Run,
   type RunControl,
   type Scenario,
+  type SessionEvidence,
+  type Step,
   type Workspace,
 } from './types.js';
 import { BackendRegistry } from './backends.js';
@@ -35,6 +38,8 @@ export class ApiError extends Error {
 }
 export const equalSecret = (a: string, b: string) =>
   timingSafeEqual(Buffer.from(digest(a)), Buffer.from(digest(b)));
+/** How long a run waits for the wallet unless the caller says otherwise. */
+export const DEFAULT_TIMEOUT_SECONDS = 600;
 export type CreateRunInput = {
   workspaceId: string;
   scenarioId: string;
@@ -43,7 +48,8 @@ export type CreateRunInput = {
 /** 128-bit random, URL-safe. The workspace link is the access right, so it must not be guessable. */
 export const newWorkspaceId = () => randomBytes(16).toString('base64url');
 export const workspaceIdPattern = /^[A-Za-z0-9_-]{22}$/;
-function preparationErrorDetail(error: unknown) {
+/** An error message short enough for a log line or a verdict, without URLs or secrets. */
+export function redactedDetail(error: unknown) {
   if (!(error instanceof Error) || !error.message)
     return 'Unknown backend error';
   return error.message
@@ -56,6 +62,9 @@ function preparationErrorDetail(error: unknown) {
 }
 export class Engine {
   private backends: BackendRegistry;
+  /** Ticks in flight, so a run is polled by one caller at a time and the others share the result. */
+  private ticking = new Map<string, Promise<void>>();
+  private cleaning = new Set<string>();
   readonly catalog: Scenario[];
   constructor(
     public store: RunStore,
@@ -68,6 +77,10 @@ export class Engine {
       versions: Run['versions'];
       /** Defaults to the built-in catalog; tests and later custom catalogs pass their own. */
       catalog?: Scenario[];
+      /** Runs one workspace may hold at a time (default 500). */
+      maxRunsPerWorkspace?: number;
+      /** Runs the instance holds at a time, over all workspaces (default 10000). */
+      maxRuns?: number;
     },
   ) {
     this.catalog = options.catalog ?? SCENARIOS;
@@ -131,24 +144,29 @@ export class Engine {
     );
   }
   async runs(workspaceId: string) {
-    return (await this.store.list()).filter(
-      (r) =>
-        r.owner === workspaceId &&
-        !r.deleted &&
-        Date.parse(r.expiresAt) > Date.now(),
+    return (await this.store.listByOwner(workspaceId)).filter(
+      (r) => !r.deleted && Date.parse(r.expiresAt) > Date.now(),
     );
   }
   async create(input: CreateRunInput) {
     const workspace = await this.workspace(input.workspaceId);
     const scenario = this.catalog.find((s) => s.id === input.scenarioId);
     if (!scenario) throw new ApiError(404, 'Unknown scenario');
-    if ((await this.store.list()).length >= 10000)
+    if (
+      (await this.runs(workspace.id)).length >=
+      (this.options.maxRunsPerWorkspace ?? 500)
+    )
+      throw new ApiError(
+        429,
+        'This workspace holds its maximum number of runs; delete old runs or start a new workspace',
+      );
+    if ((await this.store.count()) >= (this.options.maxRuns ?? 10000))
       throw new ApiError(429, 'Retained run limit reached; delete old runs');
     const id = randomUUID();
     const now = new Date();
     const instantiated = scenarioForRun(scenario, id, now);
     const steps: Run['steps'] = instantiated.steps.map((definition) => {
-      let backend;
+      let backend: Step['backend'];
       try {
         backend = this.backends.snapshot(definition.backendProfile);
       } catch {
@@ -176,7 +194,7 @@ export class Engine {
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       deadlineAt: new Date(
-        now.getTime() + (input.timeoutSeconds ?? 300) * 1000,
+        now.getTime() + (input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS) * 1000,
       ).toISOString(),
       expiresAt: new Date(
         now.getTime() + this.options.retentionMs,
@@ -200,9 +218,33 @@ export class Engine {
       throw new ApiError(404, 'Run not found');
     return run;
   }
-  async tick(id: string) {
+  /**
+   * Moves a run forward: starts the next step, polls EUDIPLO, evaluates. Concurrent
+   * calls for the same run share one pass.
+   */
+  tick(id: string): Promise<void> {
+    const running = this.ticking.get(id);
+    if (running) return running;
+    const pass = this.advance(id).finally(() => this.ticking.delete(id));
+    this.ticking.set(id, pass);
+    return pass;
+  }
+  /** Changes a run and drops what a finished step no longer needs. */
+  private update<T>(id: string, operation: (run: Run) => Promise<T> | T) {
+    return this.store.update(id, async (run) => {
+      const result = await operation(run);
+      minimizeEvidence(run);
+      return result;
+    });
+  }
+  // EUDIPLO is never called inside a store update: updates run one after another, so a slow
+  // backend would hold up every other run. Each pass decides under the lock what to do, does
+  // the network call outside, and applies the result in a second update that checks the run
+  // is still where it was.
+  private async advance(id: string) {
     let startIndex: number | undefined;
-    await this.store.update(id, async (run) => {
+    let poll: { index: number; sessionId: string; backend: Step['backend'] } | undefined;
+    await this.update(id, (run) => {
       if (run.deleted || run.state === 'finished') return;
       // The server side is done; only checklist answers can finish the run now.
       if (run.state === 'awaiting_tester') {
@@ -240,31 +282,55 @@ export class Engine {
           Date.now() - Date.parse(step.lastPolledAt) >= this.options.pollMs)
       ) {
         step.lastPolledAt = new Date().toISOString();
-        try {
-          const session = await this.backends
-            .resolve(step.backend)
-            .session(step.sessionId);
-          if (JSON.stringify(session) !== JSON.stringify(step.session))
-            record(run, 'session.changed', session.status);
-          step.session = session;
-          step.pollError = undefined;
-        } catch (error) {
+        poll = {
+          index: run.currentStep,
+          sessionId: step.sessionId,
+          backend: step.backend,
+        };
+        return;
+      }
+      evaluate(run);
+    });
+    if (poll) {
+      const { index, sessionId, backend } = poll;
+      let session: SessionEvidence | undefined;
+      let failure: unknown;
+      try {
+        session = await this.backends.resolve(backend).session(sessionId);
+      } catch (error) {
+        failure = error ?? new Error('Unknown backend error');
+      }
+      await this.update(id, (run) => {
+        const step = run.steps[index];
+        // The run moved on while EUDIPLO answered: the evidence no longer applies.
+        if (
+          run.deleted ||
+          run.state !== 'awaiting_wallet' ||
+          run.currentStep !== index ||
+          step.sessionId !== sessionId
+        )
+          return;
+        if (!session) {
           if (!step.pollError) {
             console.error(
-              `EUDIPLO session retrieval failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${preparationErrorDetail(error)}`,
+              `EUDIPLO session retrieval failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${redactedDetail(failure)}`,
             );
             record(run, 'session.unavailable');
           }
           step.pollError = 'Could not retrieve valid backend evidence';
           return;
         }
-      }
-      if (Date.now() >= Date.parse(run.deadlineAt)) {
-        noEvidence(run, 'Evidence arrived after the run deadline');
-        return;
-      }
-      evaluate(run);
-    });
+        if (JSON.stringify(session) !== JSON.stringify(step.session))
+          record(run, 'session.changed', session.status);
+        step.session = session;
+        step.pollError = undefined;
+        if (Date.now() >= Date.parse(run.deadlineAt)) {
+          noEvidence(run, 'Evidence arrived after the run deadline');
+          return;
+        }
+        evaluate(run);
+      });
+    }
     if (startIndex !== undefined) {
       const reserved = (await this.store.get(id))!;
       const step = reserved.steps[startIndex];
@@ -280,7 +346,7 @@ export class Engine {
           throw new Error(
             'Backend did not return a Digital Credentials API request',
           );
-        await this.store.update(id, async (run) => {
+        await this.update(id, (run) => {
           const current = run.steps[startIndex!];
           current.sessionId = result.sessionId;
           if (run.state === 'finished' || run.deleted) return;
@@ -341,11 +407,11 @@ export class Engine {
           record(run, 'step.ready');
         });
       } catch (error) {
-        const detail = preparationErrorDetail(error);
+        const detail = redactedDetail(error);
         console.error(
           `EUDIPLO offer preparation failed (run ${id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${detail}`,
         );
-        await this.store.update(id, async (run) => {
+        await this.update(id, (run) => {
           finish(run, 'error', `Could not prepare backend scenario: ${detail}`);
         });
       }
@@ -353,7 +419,7 @@ export class Engine {
     // Advancing a step is visible as preparing until the next tick; no offer is re-used.
   }
   async faultRequest(id: string, token: string, method: string, body?: string) {
-    return this.store.update(id, async (run) => {
+    const current = (run: Run) => {
       const step = run.steps[run.currentStep];
       if (
         run.deleted ||
@@ -364,29 +430,35 @@ export class Engine {
       ) {
         throw new ApiError(404, 'Request not found');
       }
-
+      return step as Step & { fault: NonNullable<Step['fault']> };
+    };
+    const source = await this.update(id, (run) => {
+      const step = current(run);
       const httpStatus = step.definition.httpStatus;
-      if (httpStatus !== undefined) {
-        step.fault.deliveredAt ??= new Date().toISOString();
-        step.fault.servedHttpStatus = httpStatus;
-        record(run, 'fault.http.served', `HTTP ${httpStatus}`);
-        return httpStatus;
-      }
-
-      try {
-        const result = corruptSignature(
-          await this.backends
-            .resolve(step.backend)
-            .requestObject(step.fault.sourceUri, method, body),
-        );
-        step.fault.deliveredAt = new Date().toISOString();
-        step.fault.originalSha256 = result.originalSha256;
-        step.fault.mutatedSha256 = result.mutatedSha256;
-        record(run, 'fault.served', 'invalid_signature');
-        return result.jwt;
-      } catch (error) {
+      if (httpStatus === undefined)
+        return { uri: step.fault.sourceUri, backend: step.backend };
+      step.fault.deliveredAt ??= new Date().toISOString();
+      step.fault.servedHttpStatus = httpStatus;
+      record(run, 'fault.http.served', `HTTP ${httpStatus}`);
+      return httpStatus;
+    });
+    if (typeof source === 'number') return source;
+    let result: ReturnType<typeof corruptSignature> | undefined;
+    let failure: unknown;
+    try {
+      result = corruptSignature(
+        await this.backends
+          .resolve(source.backend)
+          .requestObject(source.uri, method, body),
+      );
+    } catch (error) {
+      failure = error ?? new Error('Unknown backend error');
+    }
+    return this.update(id, (run) => {
+      const step = current(run);
+      if (!result) {
         console.error(
-          `EUDIPLO request-object retrieval failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${preparationErrorDetail(error)}`,
+          `EUDIPLO request-object retrieval failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${redactedDetail(failure)}`,
         );
         finish(
           run,
@@ -395,6 +467,11 @@ export class Engine {
         );
         return null;
       }
+      step.fault.deliveredAt = new Date().toISOString();
+      step.fault.originalSha256 = result.originalSha256;
+      step.fault.mutatedSha256 = result.mutatedSha256;
+      record(run, 'fault.served', 'invalid_signature');
+      return result.jwt;
     });
   }
   /**
@@ -423,7 +500,7 @@ export class Engine {
       status = await backend.dcApiResponse(step.dcApi.responseUri, body);
     } catch (error) {
       console.error(
-        `EUDIPLO DC API response delivery failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${preparationErrorDetail(error)}`,
+        `EUDIPLO DC API response delivery failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${redactedDetail(error)}`,
       );
       throw new ApiError(502, 'Could not deliver the wallet response to EUDIPLO');
     }
@@ -445,16 +522,16 @@ export class Engine {
     await this.store.update(id, async (current) => {
       current.steps[current.currentStep].lastPolledAt = undefined;
     });
+    // A pass that began before the delivery may hold older evidence; let it end first.
+    await this.ticking.get(id);
     await this.tick(id);
     return this.lookup(id);
   }
   /** Records the wallet's same-device redirect and returns the run it belongs to. */
   async redirectReceived(sessionId: string) {
     if (!/^[A-Za-z0-9-]{1,64}$/.test(sessionId)) return undefined;
-    const run = (await this.store.list()).find(
-      (r) => !r.deleted && r.steps.some((s) => s.sessionId === sessionId),
-    );
-    if (!run) return undefined;
+    const run = await this.store.findBySession(sessionId);
+    if (!run || run.deleted) return undefined;
     await this.store.update(run.id, async (current) => {
       record(current, 'redirect.received', sessionId);
     });
@@ -463,7 +540,7 @@ export class Engine {
   /** Stores checklist answers and re-evaluates. Answers can change until the run finishes. */
   async answer(id: string, answers: Record<string, ManualAnswer>) {
     await this.tick(id);
-    return this.store.update(id, async (run) => {
+    return this.update(id, (run) => {
       if (run.deleted) throw new ApiError(404, 'Run not found');
       if (run.state === 'finished')
         throw new ApiError(409, 'The run is finished; start a new run to retry');
@@ -492,7 +569,7 @@ export class Engine {
         .setStatus(step.sessionId, control.status);
     } catch (error) {
       console.error(
-        `EUDIPLO status update failed (run ${run.id}, control ${control.id}): ${preparationErrorDetail(error)}`,
+        `EUDIPLO status update failed (run ${run.id}, control ${control.id}): ${redactedDetail(error)}`,
       );
       throw new ApiError(502, 'EUDIPLO could not update the credential status');
     }
@@ -503,7 +580,7 @@ export class Engine {
     });
   }
   async delete(id: string) {
-    await this.store.update(id, async (run) => {
+    await this.update(id, (run) => {
       finish(run, 'inconclusive', 'Run cancelled by caller');
       run.deleted = true;
       record(run, 'run.deleted');
@@ -511,8 +588,12 @@ export class Engine {
     await this.cleanup(id);
   }
   private async cleanup(id: string) {
-    let remove = false;
-    await this.store.update(id, async (run) => {
+    // One cleanup per run at a time: a second one would delete the same sessions again.
+    if (this.cleaning.has(id)) return;
+    this.cleaning.add(id);
+    try {
+      const run = await this.store.get(id);
+      if (!run) return;
       // Wait for an in-flight offer creation to attach its session before cleanup.
       if (
         run.steps.some(
@@ -523,46 +604,61 @@ export class Engine {
         )
       )
         return;
+      const cleaned: string[] = [];
+      let complete = true;
       for (const step of run.steps) {
-        if (step.sessionId && !step.cleaned) {
-          try {
-            await this.backends
-              .resolve(step.backend)
-              .deleteSession(step.sessionId);
-            step.cleaned = true;
-          } catch (error) {
-            console.error(
-              `EUDIPLO session cleanup failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${preparationErrorDetail(error)}`,
-            );
-            return;
-          } // Keep tombstone for the next cleanup attempt.
+        if (!step.sessionId || step.cleaned) continue;
+        try {
+          await this.backends.resolve(step.backend).deleteSession(step.sessionId);
+          cleaned.push(step.sessionId);
+        } catch (error) {
+          console.error(
+            `EUDIPLO session cleanup failed (run ${run.id}, step ${step.definition.id}, profile ${step.definition.backendProfile}): ${redactedDetail(error)}`,
+          );
+          // Keep the tombstone for the next cleanup attempt.
+          complete = false;
+          break;
         }
       }
-      remove = true;
-    });
-    if (remove) await this.store.delete(id);
-  }
-  async sweep() {
-    const expired = new Set(
-      (await this.workspaces.list())
-        .filter((w) => this.workspaceExpired(w))
-        .map((w) => w.id),
-    );
-    const runs = await this.store.list();
-    for (const run of runs) if (expired.has(run.owner)) run.deleted = true;
-    for (const id of expired) await this.workspaces.delete(id);
-    for (const run of runs) {
-      try {
-        if (run.deleted || Date.parse(run.expiresAt) <= Date.now())
-          await this.delete(run.id);
-        else if (run.state !== 'finished') await this.tick(run.id);
-      } catch {
-        /* Transient errors are retried on the next sweep. */
-      }
+      if (cleaned.length)
+        await this.store.update(id, async (current) => {
+          for (const step of current.steps)
+            if (step.sessionId && cleaned.includes(step.sessionId)) step.cleaned = true;
+        });
+      if (complete) await this.store.delete(id);
+    } finally {
+      this.cleaning.delete(id);
     }
   }
+  async sweep() {
+    const expired = (await this.workspaces.list()).filter((w) =>
+      this.workspaceExpired(w),
+    );
+    const due = new Map<string, Run>();
+    for (const workspace of expired) {
+      for (const run of await this.store.listByOwner(workspace.id))
+        due.set(run.id, { ...run, deleted: true });
+      await this.workspaces.delete(workspace.id);
+    }
+    for (const run of await this.store.listDue(new Date().toISOString()))
+      if (!due.has(run.id)) due.set(run.id, run);
+    // Runs are independent, so a slow EUDIPLO answer for one does not delay the others.
+    const runs = [...due.values()];
+    const workers = Array.from({ length: Math.min(8, runs.length) }, async () => {
+      for (let run = runs.pop(); run; run = runs.pop()) {
+        try {
+          if (run.deleted || Date.parse(run.expiresAt) <= Date.now())
+            await this.delete(run.id);
+          else if (run.state !== 'finished') await this.tick(run.id);
+        } catch {
+          /* Transient errors are retried on the next sweep. */
+        }
+      }
+    });
+    await Promise.all(workers);
+  }
   async ready() {
-    await this.store.list();
+    await this.store.count();
     await this.backends.health();
   }
 }

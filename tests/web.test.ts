@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/app.js';
 import { Engine, liveRun } from '../src/testing/engine.js';
 import type { Backend } from '../src/testing/eudiplo.js';
-import { FileRunStore } from '../src/testing/store.js';
+import { SqliteRunStore } from '../src/testing/store.js';
 import type { SessionEvidence, StepDefinition } from '../src/testing/types.js';
 import {
   answersToSend,
@@ -69,7 +69,7 @@ class FakeBackend implements Backend {
 }
 
 async function setup() {
-  const store = await new FileRunStore().init();
+  const store = await new SqliteRunStore().init();
   const backend = new FakeBackend();
   const engine = new Engine(store, await testWorkspaces(), backend, {
     publicOrigin: 'https://qa.test',

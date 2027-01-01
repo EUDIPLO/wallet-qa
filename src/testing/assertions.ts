@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   finish,
   record,
@@ -454,4 +455,19 @@ export function evaluate(run: Run) {
     return;
   }
   decideManual(run);
+}
+
+/**
+ * Drops the disclosed claim values of steps that are decided. A finished step is never
+ * evaluated again, so only the hash the audit report shows is kept: a tester who presented
+ * a real PID leaves no personal data in the run store beyond the run's active minutes.
+ */
+export function minimizeEvidence(run: Run) {
+  for (const step of run.steps) {
+    if (step.state !== 'finished' || !step.session?.credentials) continue;
+    step.claimsSha256 = createHash('sha256')
+      .update(JSON.stringify(step.session.credentials))
+      .digest('hex');
+    delete step.session.credentials;
+  }
 }
